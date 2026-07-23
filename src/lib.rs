@@ -35,6 +35,10 @@
 //!   value from the configuration file is used.
 //! * `--name <NAME>` — optional display name stored in the configuration file.
 //!
+//! `create` also sets a repository-local git identity (`user.name` and
+//! `user.email`) derived from the user id — the SHA3 digest of the pull URL —
+//! so that posting works even without a global git configuration.
+//!
 //! ### `follow`
 //!
 //! Follows another user's timeline by adding their repository as a submodule

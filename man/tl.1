@@ -30,6 +30,11 @@ URL used to push (write) the timeline. Required unless present in the config fil
 .TP
 .BI "\-\-name " NAME
 Optional display name for the local user.
+.PP
+Sets a repository-local git identity
+.RB ( user.name ", " user.email )
+derived from the user id (the SHA3 digest of the pull URL) so that posting
+works without a global git configuration.
 .SS follow
 Follow another user's timeline by adding it as a submodule under
 .BR FOLLOW/<sha3-of-url> .

@@ -1,8 +1,9 @@
 //! The `create` command: bootstrap the local user timeline.
 //!
 //! Creates a fresh git repository at [`crate::paths::Paths::timeline`], configures
-//! the `origin` remote with the pull and push URLs, and persists the user
-//! profile into the configuration file.
+//! the `origin` remote with the pull and push URLs, sets a local git identity
+//! derived from the user id (so commits work without a global git config), and
+//! persists the user profile into the configuration file.
 
 use std::path::Path;
 
@@ -10,6 +11,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::config::Config;
 use crate::git::Git;
+use crate::ids::user_id;
 use crate::paths::Paths;
 
 /// Create the user timeline repository.
@@ -45,6 +47,13 @@ pub fn run(
         .context("cannot initialize timeline repository")?;
     git.set_remote(&paths.timeline, pull_url, push_url)
         .context("cannot configure timeline remote")?;
+
+    // Set a repository-local git identity derived from the user id so commits
+    // work even when the user has no global git config. The name and email are
+    // the SHA3 digest of the pull URL (never a real name or address).
+    let id = user_id(pull_url);
+    git.set_identity(&paths.timeline, &id, &format!("{id}@tl"))
+        .context("cannot configure timeline git identity")?;
 
     config.user.name = name.map(str::to_string);
     config.user.pull_url = Some(pull_url.to_string());
@@ -99,6 +108,7 @@ mod tests {
         )
         .expect("run");
 
+        let id = user_id("https://example.com/a/pull.git");
         assert_eq!(
             git.calls(),
             vec![
@@ -107,6 +117,7 @@ mod tests {
                     "set_remote:{}:https://example.com/a/pull.git:git@example.com:a/push.git",
                     paths.timeline.display()
                 ),
+                format!("set_identity:{}:{}:{}@tl", paths.timeline.display(), id, id),
             ]
         );
         let saved = Config::load(&paths.config_file).expect("config");

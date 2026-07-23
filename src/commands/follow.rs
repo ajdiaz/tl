@@ -181,6 +181,14 @@ mod tests {
             ) -> Result<(), crate::git::GitError> {
                 Ok(())
             }
+            fn set_identity(
+                &self,
+                _p: &std::path::Path,
+                _n: &str,
+                _e: &str,
+            ) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
             fn log(
                 &self,
                 _p: &std::path::Path,

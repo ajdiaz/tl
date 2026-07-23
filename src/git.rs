@@ -60,6 +60,10 @@ pub trait Git {
     /// Configure the pull and push URLs of the remote `origin`.
     fn set_remote(&self, dir: &Path, pull_url: &str, push_url: &str) -> Result<(), GitError>;
 
+    /// Set the local (repository-scoped) `user.name` and `user.email` so
+    /// commits work without a global git identity.
+    fn set_identity(&self, dir: &Path, name: &str, email: &str) -> Result<(), GitError>;
+
     /// Register `path` as a submodule pointing at `url` inside repository `dir`.
     fn add_submodule(&self, dir: &Path, url: &str, path: &Path) -> Result<(), GitError>;
 
@@ -123,6 +127,12 @@ impl Git for SystemGit {
     fn set_remote(&self, dir: &Path, pull_url: &str, push_url: &str) -> Result<(), GitError> {
         self.stdout(dir, &["remote", "add", "origin", pull_url])?;
         self.stdout(dir, &["remote", "set-url", "--push", "origin", push_url])?;
+        Ok(())
+    }
+
+    fn set_identity(&self, dir: &Path, name: &str, email: &str) -> Result<(), GitError> {
+        self.stdout(dir, &["config", "user.name", name])?;
+        self.stdout(dir, &["config", "user.email", email])?;
         Ok(())
     }
 
@@ -294,6 +304,16 @@ impl Git for MockGit {
         Ok(())
     }
 
+    fn set_identity(&self, dir: &Path, name: &str, email: &str) -> Result<(), GitError> {
+        self.calls.lock().unwrap().push(format!(
+            "set_identity:{}:{}:{}",
+            dir.display(),
+            name,
+            email
+        ));
+        Ok(())
+    }
+
     fn add_submodule(&self, dir: &Path, url: &str, path: &Path) -> Result<(), GitError> {
         self.calls.lock().unwrap().push(format!(
             "add_submodule:{}:{}:{}",
@@ -397,6 +417,8 @@ mod tests {
         mock.init(Path::new("/tmp/repo")).unwrap();
         mock.set_remote(Path::new("/tmp/repo"), "pull", "push")
             .unwrap();
+        mock.set_identity(Path::new("/tmp/repo"), "id123", "id123@tl")
+            .unwrap();
         mock.add_submodule(
             Path::new("/tmp/repo"),
             "https://x.git",
@@ -418,6 +440,7 @@ mod tests {
             vec![
                 "init:/tmp/repo",
                 "set_remote:/tmp/repo:pull:push",
+                "set_identity:/tmp/repo:id123:id123@tl",
                 "add_submodule:/tmp/repo:https://x.git:FOLLOW/a",
                 "commit:/tmp/repo:follow https://x.git",
                 "add:/tmp/repo:ATTACH/x.txt",

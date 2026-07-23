@@ -53,6 +53,10 @@ timeline created at `/home/alice/.local/share/.tl/timeline`
 Both a pull and a push URL are required — either on the command line or
 pre-set in the config file (see below).
 
+`create` also sets a repository-local git identity derived from your user id
+(the SHA3 of the pull URL), so posting works even if you have no global git
+configuration.
+
 ### 📜 Follow someone
 
 ```console

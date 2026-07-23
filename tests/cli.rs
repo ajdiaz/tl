@@ -89,10 +89,9 @@ fn full_lifecycle_create_follow_list() {
     );
     assert!(out.contains("timeline created"));
 
-    // Post to the local timeline by committing directly.
+    // create configures a repository-local identity, so commits work without a
+    // global git config. Post to the local timeline by committing directly.
     let timeline = data.join("timeline");
-    git(&timeline, &["config", "user.email", "alice@example.com"]);
-    git(&timeline, &["config", "user.name", "alice"]);
     git(&timeline, &["commit", "--allow-empty", "-m", "hello world"]);
 
     // Create a remote timeline and follow it.
@@ -176,10 +175,8 @@ fn sync_updates_timeline_and_submodules() {
         ],
     );
 
-    // Post locally by committing directly.
+    // Post locally by committing directly (identity comes from create).
     let timeline = data.join("timeline");
-    git(&timeline, &["config", "user.email", "alice@example.com"]);
-    git(&timeline, &["config", "user.name", "alice"]);
     git(&timeline, &["commit", "--allow-empty", "-m", "local post"]);
 
     // Follow bob's remote.
@@ -227,8 +224,13 @@ fn post_commits_message_and_attachments() {
         &["create", "--pull-url", "p", "--push-url", "q"],
     );
     let timeline = data.join("timeline");
-    git(&timeline, &["config", "user.email", "alice@example.com"]);
-    git(&timeline, &["config", "user.name", "alice"]);
+    // The repository-local identity is derived from the user id.
+    let user_id = tl::ids::user_id("p");
+    assert_eq!(git(&timeline, &["config", "user.name"]).trim(), user_id);
+    assert_eq!(
+        git(&timeline, &["config", "user.email"]).trim(),
+        format!("{user_id}@tl")
+    );
 
     // A post without attachments is an (empty) commit.
     let out = ok(&data, &config, &["post", "hello world"]);
