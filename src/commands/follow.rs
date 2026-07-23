@@ -1,9 +1,9 @@
 //! The `follow` command: subscribe to another user's timeline.
 //!
 //! Registers the followed repository as a git submodule at
-//! `FOLLOW/<sha3-of-url>` inside the local timeline and records the relation in
-//! the configuration file. An optional alias is stored in the config only and
-//! never added to the timeline repository.
+//! `FOLLOW/<sha3-of-url>` inside the local timeline, commits the registration,
+//! and records the relation in the configuration file. An optional alias is
+//! stored in the config only and never added to the timeline repository.
 
 use anyhow::{bail, Context, Result};
 
@@ -44,6 +44,8 @@ pub fn run(
 
     git.add_submodule(&paths.timeline, url, &submodule_path)
         .with_context(|| format!("cannot follow `{}`", url))?;
+    git.commit(&paths.timeline, &format!("follow {url}"))
+        .context("cannot record the follow in the timeline")?;
 
     config.add_following(&id, url);
     if let Some(alias) = alias {
@@ -91,11 +93,17 @@ mod tests {
         let id = user_id("https://example.com/bob/timeline.git");
         assert_eq!(
             git.calls(),
-            vec![format!(
-                "add_submodule:{}:https://example.com/bob/timeline.git:{}",
-                paths.timeline.display(),
-                paths.follow.join(&id).display()
-            )]
+            vec![
+                format!(
+                    "add_submodule:{}:https://example.com/bob/timeline.git:{}",
+                    paths.timeline.display(),
+                    paths.follow.join(&id).display()
+                ),
+                format!(
+                    "commit:{}:follow https://example.com/bob/timeline.git",
+                    paths.timeline.display()
+                ),
+            ]
         );
         let saved = Config::load(&paths.config_file).expect("config");
         assert_eq!(
@@ -163,11 +171,23 @@ mod tests {
             ) -> Result<(), crate::git::GitError> {
                 Err(crate::git::GitError::Command("boom".into()))
             }
+            fn commit(&self, _p: &std::path::Path, _m: &str) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
             fn log(
                 &self,
                 _p: &std::path::Path,
             ) -> Result<Vec<crate::git::Commit>, crate::git::GitError> {
                 Ok(vec![])
+            }
+            fn pull(&self, _p: &std::path::Path, _u: &str) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
+            fn submodule_update(&self, _p: &std::path::Path) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
+            fn remote_has_head(&self, _u: &str) -> Result<bool, crate::git::GitError> {
+                Ok(true)
             }
         }
 

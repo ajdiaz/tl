@@ -155,6 +155,76 @@ fn create_twice_fails() {
 }
 
 #[test]
+fn sync_updates_timeline_and_submodules() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // Alice's remote timeline, mirroring the local one.
+    let alice_remote = make_remote_remote(dir.path(), "alice-remote", "alice remote post");
+
+    // Create the local timeline pulling from alice's remote.
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--pull-url",
+            &alice_remote.to_string_lossy(),
+            "--push-url",
+            "git@example.com:alice/timeline.git",
+        ],
+    );
+
+    // Post locally by committing directly.
+    let timeline = data.join("timeline");
+    git(&timeline, &["config", "user.email", "alice@example.com"]);
+    git(&timeline, &["config", "user.name", "alice"]);
+    git(&timeline, &["commit", "--allow-empty", "-m", "local post"]);
+
+    // Follow bob's remote.
+    let bob_remote = make_remote_remote(dir.path(), "bob-remote", "bob's first post");
+    ok(
+        &data,
+        &config,
+        &["follow", &bob_remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // New posts land on both remotes while we are offline.
+    git(
+        &alice_remote,
+        &["commit", "--allow-empty", "-m", "alice's new remote post"],
+    );
+    git(
+        &bob_remote,
+        &["commit", "--allow-empty", "-m", "bob's second post"],
+    );
+
+    // Sync pulls the new posts down.
+    let out = ok(&data, &config, &["sync"]);
+    assert!(out.contains("timeline is up to date"), "sync was:\n{out}");
+
+    // List shows the pulled local post and the updated submodule posts.
+    let list = ok(&data, &config, &["list"]);
+    assert!(list.contains("local post"), "list was:\n{list}");
+    assert!(
+        list.contains("alice's new remote post"),
+        "list was:\n{list}"
+    );
+    assert!(list.contains("bob's second post"), "list was:\n{list}");
+}
+
+#[test]
+fn sync_requires_create() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["sync"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
+}
+
+#[test]
 fn config_values_are_used_as_fallbacks() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

@@ -50,6 +50,12 @@ Only show posts from your own timeline.
 .TP
 .B \-\-reverse
 Print oldest posts first.
+.SS sync
+Update the local timeline with new messages. First pulls new commits from your
+own pull URL, then runs
+.BR "git submodule update --init --remote"
+to fetch the newest posts from every followed user. The pull step is skipped
+when the pull URL has no commits yet.
 .SH GLOBAL OPTIONS
 .TP
 .BI "\-\-config " PATH

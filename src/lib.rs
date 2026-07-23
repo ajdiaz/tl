@@ -38,7 +38,8 @@
 //! ### `follow`
 //!
 //! Follows another user's timeline by adding their repository as a submodule
-//! under `FOLLOW/<sha3-of-url>` inside your own timeline.
+//! under `FOLLOW/<sha3-of-url>` inside your own timeline, and records the
+//! follow as a commit in the timeline.
 //!
 //! ```text
 //! tl follow https://git.example.com/u/bob.git --alias bob
@@ -64,6 +65,20 @@
 //! * `--user-only` — only show posts from your own timeline.
 //! * `--reverse` — show oldest posts first.
 //! * `--limit <N>` — show at most `N` posts.
+//!
+//! ### `sync`
+//!
+//! Updates your local timeline with new messages. First it pulls new commits
+//! from your own pull URL (so posts published elsewhere are mirrored locally),
+//! then it runs `git submodule update --init --remote` to fetch the newest
+//! commits from every timeline you follow.
+//!
+//! ```text
+//! tl sync
+//! ```
+//!
+//! The pull step is skipped gracefully when the remote does not yet have any
+//! commits. `sync` has no options of its own.
 //!
 //! ### Global options
 //!

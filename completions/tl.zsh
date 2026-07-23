@@ -6,6 +6,7 @@ _tl() {
         'create:Create the local user timeline repository'
         'follow:Follow another user timeline'
         'list:List posts from your timeline and the users you follow'
+        'sync:Update your local timeline with new messages'
     )
 
     _arguments -C \
@@ -40,6 +41,10 @@ _tl() {
                         '--limit[Show at most N posts]:N:' \
                         '--user-only[Only show posts from your own timeline]' \
                         '--reverse[Print oldest posts first]' \
+                        '--help[Print help information]'
+                    ;;
+                sync)
+                    _arguments \
                         '--help[Print help information]'
                     ;;
             esac

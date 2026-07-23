@@ -10,6 +10,7 @@
 //!   the local user timeline repository.
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
 //! * `tl list [--limit <N>] [--user-only] [--reverse]` — print the timeline.
+//! * `tl sync` — pull new messages from your remote and followed users.
 //!
 //! # Global options
 //!
@@ -53,6 +54,9 @@ enum Command {
     Follow(FollowArgs),
     /// List posts from your timeline and the users you follow.
     List(ListArgs),
+    /// Update your local timeline with new messages from your remote and the
+    /// users you follow.
+    Sync,
 }
 
 #[derive(Debug, Args)]
@@ -142,6 +146,7 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
+        Command::Sync => commands::sync::run(&git, &paths, &config),
     }
 }
 

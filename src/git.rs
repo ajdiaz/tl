@@ -10,7 +10,12 @@
 //! * `git init` — create a fresh timeline repository.
 //! * `git remote add` / `git remote set-url --push` — configure pull/push URLs.
 //! * `git submodule add` — register a followed user under `FOLLOW/<id>`.
+//! * `git commit` — record a follow or post in a timeline.
 //! * `git log` — enumerate posts (commits).
+//! * `git pull --rebase` — sync the timeline from a remote.
+//! * `git submodule update --init --remote` — fetch new posts from followed
+//!   users.
+//! * `git ls-remote` — detect remotes with no commits yet.
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -57,8 +62,25 @@ pub trait Git {
     /// Register `path` as a submodule pointing at `url` inside repository `dir`.
     fn add_submodule(&self, dir: &Path, url: &str, path: &Path) -> Result<(), GitError>;
 
+    /// Record a commit with subject `message` in the repository at `dir`.
+    fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError>;
+
     /// Enumerate the commits of the repository at `dir`, newest first.
     fn log(&self, dir: &Path) -> Result<Vec<Commit>, GitError>;
+
+    /// Fetch and integrate new commits from `url` into the repository at `dir`.
+    ///
+    /// Uses a rebase so the timeline history stays linear and no "merge"
+    /// pseudo-post is created.
+    fn pull(&self, dir: &Path, url: &str) -> Result<(), GitError>;
+
+    /// Update every followed submodule of the repository at `dir` to the
+    /// newest commit available on its remote.
+    fn submodule_update(&self, dir: &Path) -> Result<(), GitError>;
+
+    /// Check whether `url` points to a repository that has at least one commit
+    /// (a resolvable `HEAD`).
+    fn remote_has_head(&self, url: &str) -> Result<bool, GitError>;
 }
 
 /// Real git backend that shells out to the `git` binary.
@@ -99,8 +121,11 @@ impl Git for SystemGit {
     }
 
     fn add_submodule(&self, dir: &Path, url: &str, path: &Path) -> Result<(), GitError> {
-        let path_str = path.to_str().ok_or_else(|| {
-            GitError::Command(format!("submodule path `{}` is not UTF-8", path.display()))
+        // Store the submodule with a path relative to `dir`; an absolute path
+        // in `.gitmodules` cannot be matched by `git submodule update`.
+        let rel = path.strip_prefix(dir).unwrap_or(path);
+        let path_str = rel.to_str().ok_or_else(|| {
+            GitError::Command(format!("submodule path `{}` is not UTF-8", rel.display()))
         })?;
         // Allow `file://` and local-path URLs so `tl follow` works with local
         // repositories (and tests never need the network).
@@ -123,6 +148,40 @@ impl Git for SystemGit {
         let fmt = "--format=%H\x1f%an\x1f%aI\x1f%s";
         let out = self.stdout(dir, &["log", fmt])?;
         Ok(parse_log(&out))
+    }
+
+    fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError> {
+        self.run(dir, &["commit", "-m", message])?;
+        Ok(())
+    }
+
+    fn pull(&self, dir: &Path, url: &str) -> Result<(), GitError> {
+        self.run(dir, &["pull", "--rebase", url])?;
+        Ok(())
+    }
+
+    fn submodule_update(&self, dir: &Path) -> Result<(), GitError> {
+        // `--remote` fetches and checks out the newest commit of each followed
+        // timeline; `--init` clones any submodule that is not checked out yet.
+        self.run(
+            dir,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--init",
+                "--remote",
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn remote_has_head(&self, url: &str) -> Result<bool, GitError> {
+        // `ls-remote` does not need a repository working directory, but the
+        // runner requires a valid one.
+        let out = self.stdout(Path::new("."), &["ls-remote", url, "HEAD"])?;
+        Ok(!out.trim().is_empty())
     }
 }
 
@@ -156,11 +215,24 @@ pub fn parse_log(output: &str) -> Vec<Commit> {
 /// In-memory git backend for unit tests.
 ///
 /// Records every call made against it and returns canned commits seeded via
-/// [`MockGit::with_commits`].
-#[derive(Debug, Default, Clone)]
+/// [`MockGit::with_commits`]. [`Git::remote_has_head`] returns
+/// [`MockGit::remote_has_head`] (default `true`).
+#[derive(Debug, Clone)]
 pub struct MockGit {
     calls: Arc<Mutex<Vec<String>>>,
     commits: Arc<Mutex<Vec<Commit>>>,
+    remote_has_head: Arc<Mutex<bool>>,
+}
+
+impl Default for MockGit {
+    /// [`Git::remote_has_head`] defaults to `true`.
+    fn default() -> Self {
+        Self {
+            calls: Arc::new(Mutex::new(Vec::new())),
+            commits: Arc::new(Mutex::new(Vec::new())),
+            remote_has_head: Arc::new(Mutex::new(true)),
+        }
+    }
 }
 
 impl MockGit {
@@ -173,6 +245,13 @@ impl MockGit {
     pub fn with_commits(commits: Vec<Commit>) -> Self {
         let this = Self::new();
         *this.commits.lock().unwrap() = commits;
+        this
+    }
+
+    /// Control the value returned by [`Git::remote_has_head`].
+    pub fn with_remote_has_head(value: bool) -> Self {
+        let this = Self::new();
+        *this.remote_has_head.lock().unwrap() = value;
         this
     }
 
@@ -211,8 +290,40 @@ impl Git for MockGit {
         Ok(())
     }
 
+    fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("commit:{}:{message}", dir.display()));
+        Ok(())
+    }
+
     fn log(&self, _dir: &Path) -> Result<Vec<Commit>, GitError> {
         Ok(self.commits.lock().unwrap().clone())
+    }
+
+    fn pull(&self, dir: &Path, url: &str) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("pull:{}:{}", dir.display(), url));
+        Ok(())
+    }
+
+    fn submodule_update(&self, dir: &Path) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("submodule_update:{}", dir.display()));
+        Ok(())
+    }
+
+    fn remote_has_head(&self, url: &str) -> Result<bool, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("remote_has_head:{url}"));
+        Ok(*self.remote_has_head.lock().unwrap())
     }
 }
 
@@ -270,14 +381,24 @@ mod tests {
             Path::new("FOLLOW/a"),
         )
         .unwrap();
+        mock.commit(Path::new("/tmp/repo"), "follow https://x.git")
+            .unwrap();
         let commits = mock.log(Path::new("/tmp/repo")).unwrap();
         assert_eq!(commits[0].message, "hi");
+        assert!(mock.remote_has_head("https://x.git").unwrap());
+        mock.pull(Path::new("/tmp/repo"), "https://pull.git")
+            .unwrap();
+        mock.submodule_update(Path::new("/tmp/repo")).unwrap();
         assert_eq!(
             mock.calls(),
             vec![
                 "init:/tmp/repo",
                 "set_remote:/tmp/repo:pull:push",
                 "add_submodule:/tmp/repo:https://x.git:FOLLOW/a",
+                "commit:/tmp/repo:follow https://x.git",
+                "remote_has_head:https://x.git",
+                "pull:/tmp/repo:https://pull.git",
+                "submodule_update:/tmp/repo",
             ]
         );
     }

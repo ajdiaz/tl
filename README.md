@@ -59,8 +59,19 @@ $ tl follow https://example.com/bob/timeline.git --alias bob
 now following `bob` (https://example.com/bob/timeline.git)
 ```
 
-A git submodule is added at `FOLLOW/<sha3-of-url>`, so you can pull updates
-with a single `git submodule update`.
+A git submodule is added at `FOLLOW/<sha3-of-url>` and the follow is recorded
+as a commit in your timeline, so you can pull updates with a single command.
+
+### 🔄 Sync your timeline
+
+```console
+$ tl sync
+timeline is up to date
+```
+
+`sync` pulls new commits from your own pull URL into your local timeline and
+then runs `git submodule update --init --remote` to fetch the newest messages
+from every user you follow. Run it anytime you want to catch up.
 
 ### 📋 List your timeline
 
