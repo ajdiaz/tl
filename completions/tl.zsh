@@ -6,6 +6,7 @@ _tl() {
         'create:Create the local user timeline repository'
         'follow:Follow another user timeline'
         'list:List posts from your timeline and the users you follow'
+        'post:Publish a new post on your timeline'
         'sync:Update your local timeline with new messages'
     )
 
@@ -42,6 +43,12 @@ _tl() {
                         '--user-only[Only show posts from your own timeline]' \
                         '--reverse[Print oldest posts first]' \
                         '--help[Print help information]'
+                    ;;
+                post)
+                    _arguments \
+                        '--attach[File to attach to the post]:file:_files' \
+                        '--help[Print help information]' \
+                        '1:message:'
                     ;;
                 sync)
                     _arguments \

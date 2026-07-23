@@ -4,7 +4,7 @@ _tl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    commands="create follow list sync"
+    commands="create follow list post sync"
     global_opts="--config --data --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
@@ -40,6 +40,14 @@ _tl() {
             case "${cur}" in
                 -*)
                     COMPREPLY=( $(compgen -W "--limit --user-only --reverse --help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        post)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--attach --help" -- "${cur}") )
                     return 0
                     ;;
             esac

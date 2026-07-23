@@ -5,6 +5,7 @@
 //! * [`create`] — bootstrap the local user timeline repository.
 //! * [`follow`] — subscribe to another user's timeline.
 //! * [`list`] — render the aggregated timeline.
+//! * [`post`] — publish a message (with optional attachments) on your timeline.
 //! * [`sync`] — pull new messages from your remote and followed users.
 //!
 //! Commands depend only on the [`crate::git::Git`] trait, the resolved
@@ -14,4 +15,5 @@
 pub mod create;
 pub mod follow;
 pub mod list;
+pub mod post;
 pub mod sync;

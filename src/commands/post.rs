@@ -1,0 +1,186 @@
+//! The `post` command: publish a new message on your timeline.
+//!
+//! Creates a commit in the local timeline whose subject is the post content.
+//! Files given with `--attach` are copied into a dedicated `ATTACH/<post>/`
+//! folder inside the timeline and committed in the same commit as the message,
+//! becoming the "content" of the post.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+
+use crate::git::Git;
+use crate::paths::Paths;
+
+/// Folder (inside the timeline repository) that holds attached files.
+pub const ATTACH_DIR: &str = "ATTACH";
+
+/// Publish a post on the local timeline.
+///
+/// # Arguments
+///
+/// * `git` — the git backend to operate on.
+/// * `paths` — resolved filesystem layout.
+/// * `message` — the post content (the commit subject).
+/// * `attachments` — paths of files to copy into the post before committing.
+///
+/// # Returns
+///
+/// `Ok(())` when the post was committed to the timeline.
+pub fn run(git: &dyn Git, paths: &Paths, message: &str, attachments: &[PathBuf]) -> Result<()> {
+    if !paths.timeline.exists() {
+        bail!(
+            "no timeline found at `{}`; run `tl create` first",
+            paths.timeline.display()
+        );
+    }
+
+    let post_dir = unique_dir();
+    for src in attachments {
+        let rel = copy_attachment(src, &paths.timeline, &post_dir)
+            .with_context(|| format!("cannot attach `{}`", src.display()))?;
+        git.add(&paths.timeline, &rel)
+            .with_context(|| format!("cannot stage `{}`", src.display()))?;
+    }
+
+    git.commit(&paths.timeline, message)
+        .with_context(|| format!("cannot post `{message}`"))?;
+    eprintln!("posted: {message}");
+    Ok(())
+}
+
+/// Copy an attachment into `timeline/ATTACH/<post>/`, returning its path
+/// relative to the timeline.
+///
+/// # Arguments
+///
+/// * `src` — the file to copy.
+/// * `timeline` — the timeline repository directory.
+/// * `post_dir` — the per-post subdirectory under `ATTACH/`.
+///
+/// # Returns
+///
+/// The destination path relative to `timeline`.
+fn copy_attachment(src: &Path, timeline: &Path, post_dir: &str) -> Result<PathBuf> {
+    if !src.is_file() {
+        bail!("attachment `{}` is not a file", src.display());
+    }
+    let name = src.file_name().context("attachment has no file name")?;
+    let dest = timeline.join(ATTACH_DIR).join(post_dir).join(name);
+    std::fs::create_dir_all(dest.parent().expect("dest has a parent"))?;
+    std::fs::copy(src, &dest).with_context(|| format!("cannot copy `{}`", src.display()))?;
+    Ok(dest
+        .strip_prefix(timeline)
+        .expect("dest is inside timeline")
+        .to_path_buf())
+}
+
+/// Generate a per-post directory name guaranteed to differ between posts.
+///
+/// Uses the number of nanoseconds since the Unix epoch; posts made within the
+/// same nanosecond are unlikely and harmless (the directory would simply hold
+/// both attachments).
+///
+/// # Returns
+///
+/// A unique directory name.
+fn unique_dir() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos().to_string())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::MockGit;
+    use tempfile::tempdir;
+
+    fn paths_with_timeline(dir: &tempfile::TempDir) -> Paths {
+        let paths = Paths::resolve(
+            Some(&dir.path().join("data")),
+            Some(&dir.path().join("cfg").join("tl.toml")),
+        )
+        .expect("paths");
+        std::fs::create_dir_all(&paths.timeline).expect("mkdir");
+        paths
+    }
+
+    #[test]
+    fn post_without_attachments_commits_message() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir);
+        let git = MockGit::new();
+
+        run(&git, &paths, "hello world", &[]).expect("run");
+
+        assert_eq!(
+            git.calls(),
+            vec![format!("commit:{}:hello world", paths.timeline.display())]
+        );
+    }
+
+    #[test]
+    fn post_copies_and_stages_attachments() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir);
+
+        let a = dir.path().join("a.txt");
+        std::fs::write(&a, "hello").expect("write");
+        let b = dir.path().join("b.txt");
+        std::fs::write(&b, "world").expect("write");
+
+        let git = MockGit::new();
+        run(&git, &paths, "with files", &[a, b]).expect("run");
+
+        let calls = git.calls();
+        assert_eq!(calls.len(), 3);
+        assert!(calls[0].starts_with(&format!("add:{}:{}", paths.timeline.display(), ATTACH_DIR)));
+        assert!(calls[0].ends_with("a.txt"), "got {}", calls[0]);
+        assert!(calls[1].ends_with("b.txt"), "got {}", calls[1]);
+        assert_eq!(
+            calls[2],
+            format!("commit:{}:with files", paths.timeline.display())
+        );
+
+        // The files really were copied into the timeline.
+        let mut copied = 0;
+        for entry in std::fs::read_dir(paths.timeline.join(ATTACH_DIR)).expect("read ATTACH") {
+            let entry = entry.expect("entry");
+            for file in std::fs::read_dir(entry.path()).expect("read post dir") {
+                copied += 1;
+                let name = file.expect("file").file_name();
+                assert!(
+                    name == "a.txt" || name == "b.txt",
+                    "unexpected file {name:?}"
+                );
+            }
+        }
+        assert_eq!(copied, 2);
+    }
+
+    #[test]
+    fn post_requires_timeline() {
+        let dir = tempdir().expect("tempdir");
+        let paths = Paths::resolve(
+            Some(&dir.path().join("data")),
+            Some(&dir.path().join("cfg").join("tl.toml")),
+        )
+        .expect("paths");
+        let git = MockGit::new();
+        let err = run(&git, &paths, "hi", &[]).unwrap_err();
+        assert!(err.to_string().contains("run `tl create`"));
+    }
+
+    #[test]
+    fn post_rejects_missing_attachment() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir);
+        let git = MockGit::new();
+        let missing = dir.path().join("nope.txt");
+        let err = run(&git, &paths, "hi", &[missing]).unwrap_err();
+        assert!(format!("{err:#}").contains("is not a file"));
+    }
+}

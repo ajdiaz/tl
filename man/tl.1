@@ -50,6 +50,17 @@ Only show posts from your own timeline.
 .TP
 .B \-\-reverse
 Print oldest posts first.
+.SS post
+Publish a new post on your timeline by creating a commit whose subject is the
+message.
+.TP
+.I MESSAGE
+The post content (the commit message). Required.
+.TP
+.BI "\-\-attach " FILE
+Copy a file into the post and commit it together with the message. May be
+repeated. Files are stored under
+.BR ATTACH/<post>/ .
 .SS sync
 Update the local timeline with new messages. First pulls new commits from your
 own pull URL, then runs
@@ -74,7 +85,9 @@ Print version information.
 .I $XDG_DATA_HOME/.tl/timeline
 The user timeline git repository. Inside it, the
 .B FOLLOW/
-folder holds submodules of followed users.
+folder holds submodules of followed users and the
+.B ATTACH/
+folder holds files attached to posts.
 .TP
 .I $XDG_CONFIG_HOME/.tl/tl.toml
 The configuration file: user profile, followed users, and aliases.

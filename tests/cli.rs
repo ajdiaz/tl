@@ -215,6 +215,69 @@ fn sync_updates_timeline_and_submodules() {
 }
 
 #[test]
+fn post_commits_message_and_attachments() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // Create the local timeline.
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "q"],
+    );
+    let timeline = data.join("timeline");
+    git(&timeline, &["config", "user.email", "alice@example.com"]);
+    git(&timeline, &["config", "user.name", "alice"]);
+
+    // A post without attachments is an (empty) commit.
+    let out = ok(&data, &config, &["post", "hello world"]);
+    assert!(out.contains("posted"), "post was:\n{out}");
+
+    // A post with attachments copies the files into the repo and commits them
+    // together with the message.
+    let attach = dir.path().join("photo.jpg");
+    std::fs::write(&attach, b"jpg-bytes").expect("write");
+    let out = ok(
+        &data,
+        &config,
+        &[
+            "post",
+            "check this out",
+            "--attach",
+            &attach.to_string_lossy(),
+        ],
+    );
+    assert!(out.contains("posted"), "post was:\n{out}");
+
+    // The message is visible in the timeline.
+    let list = ok(&data, &config, &["list"]);
+    assert!(list.contains("hello world"), "list was:\n{list}");
+    assert!(list.contains("check this out"), "list was:\n{list}");
+
+    // The attachment is tracked in the same commit as the message.
+    let files = git(&timeline, &["ls-tree", "-r", "--name-only", "HEAD"]);
+    assert!(files.contains("ATTACH/"), "files were:\n{files}");
+    let attach_path = files
+        .lines()
+        .find(|l| l.starts_with("ATTACH/"))
+        .expect("ATTACH path in HEAD")
+        .to_string();
+    let content = git(&timeline, &["show", &format!("HEAD:{attach_path}")]);
+    assert_eq!(content, "jpg-bytes");
+}
+
+#[test]
+fn post_requires_create() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["post", "hi"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
+}
+
+#[test]
 fn sync_requires_create() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

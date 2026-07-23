@@ -10,6 +10,8 @@
 //!   the local user timeline repository.
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
 //! * `tl list [--limit <N>] [--user-only] [--reverse]` — print the timeline.
+//! * `tl post <MESSAGE> [--attach <FILE>]...` — publish a post, optionally
+//!   attaching files that are committed together with the message.
 //! * `tl sync` — pull new messages from your remote and followed users.
 //!
 //! # Global options
@@ -54,6 +56,8 @@ enum Command {
     Follow(FollowArgs),
     /// List posts from your timeline and the users you follow.
     List(ListArgs),
+    /// Publish a new post on your timeline.
+    Post(PostArgs),
     /// Update your local timeline with new messages from your remote and the
     /// users you follow.
     Sync,
@@ -92,6 +96,15 @@ struct ListArgs {
     /// Print oldest posts first.
     #[arg(long)]
     reverse: bool,
+}
+
+#[derive(Debug, Args)]
+struct PostArgs {
+    /// The post content (used as the commit message).
+    message: String,
+    /// File to attach to the post; may be repeated.
+    #[arg(long = "attach")]
+    attach: Vec<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -146,6 +159,7 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
+        Command::Post(args) => commands::post::run(&git, &paths, &args.message, &args.attach),
         Command::Sync => commands::sync::run(&git, &paths, &config),
     }
 }

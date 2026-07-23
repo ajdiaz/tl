@@ -10,6 +10,7 @@
 //! * `git init` — create a fresh timeline repository.
 //! * `git remote add` / `git remote set-url --push` — configure pull/push URLs.
 //! * `git submodule add` — register a followed user under `FOLLOW/<id>`.
+//! * `git add` — stage an attached file before posting.
 //! * `git commit` — record a follow or post in a timeline.
 //! * `git log` — enumerate posts (commits).
 //! * `git pull --rebase` — sync the timeline from a remote.
@@ -62,7 +63,12 @@ pub trait Git {
     /// Register `path` as a submodule pointing at `url` inside repository `dir`.
     fn add_submodule(&self, dir: &Path, url: &str, path: &Path) -> Result<(), GitError>;
 
+    /// Stage the file or directory at `path` (relative to `dir`) for commit.
+    fn add(&self, dir: &Path, path: &Path) -> Result<(), GitError>;
+
     /// Record a commit with subject `message` in the repository at `dir`.
+    ///
+    /// Uses `--allow-empty` so posts without attachments still produce a commit.
     fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError>;
 
     /// Enumerate the commits of the repository at `dir`, newest first.
@@ -150,8 +156,16 @@ impl Git for SystemGit {
         Ok(parse_log(&out))
     }
 
+    fn add(&self, dir: &Path, path: &Path) -> Result<(), GitError> {
+        let path_str = path
+            .to_str()
+            .ok_or_else(|| GitError::Command(format!("path `{}` is not UTF-8", path.display())))?;
+        self.run(dir, &["add", "--", path_str])?;
+        Ok(())
+    }
+
     fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError> {
-        self.run(dir, &["commit", "-m", message])?;
+        self.run(dir, &["commit", "--allow-empty", "-m", message])?;
         Ok(())
     }
 
@@ -290,6 +304,14 @@ impl Git for MockGit {
         Ok(())
     }
 
+    fn add(&self, dir: &Path, path: &Path) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("add:{}:{}", dir.display(), path.display()));
+        Ok(())
+    }
+
     fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError> {
         self.calls
             .lock()
@@ -383,6 +405,8 @@ mod tests {
         .unwrap();
         mock.commit(Path::new("/tmp/repo"), "follow https://x.git")
             .unwrap();
+        mock.add(Path::new("/tmp/repo"), Path::new("ATTACH/x.txt"))
+            .unwrap();
         let commits = mock.log(Path::new("/tmp/repo")).unwrap();
         assert_eq!(commits[0].message, "hi");
         assert!(mock.remote_has_head("https://x.git").unwrap());
@@ -396,6 +420,7 @@ mod tests {
                 "set_remote:/tmp/repo:pull:push",
                 "add_submodule:/tmp/repo:https://x.git:FOLLOW/a",
                 "commit:/tmp/repo:follow https://x.git",
+                "add:/tmp/repo:ATTACH/x.txt",
                 "remote_has_head:https://x.git",
                 "pull:/tmp/repo:https://pull.git",
                 "submodule_update:/tmp/repo",

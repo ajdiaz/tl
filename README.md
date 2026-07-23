@@ -31,8 +31,9 @@ Specification:
 ```text
 $XDG_DATA_HOME/.tl/
 └── timeline/                # your user timeline (a git repository)
-    └── FOLLOW/              # submodules of the users you follow
-        └── <sha3-of-url>/   # one folder per followed user
+    ├── FOLLOW/              # submodules of the users you follow
+    │   └── <sha3-of-url>/   # one folder per followed user
+    └── ATTACH/<post>/       # files attached to a post
 
 $XDG_CONFIG_HOME/.tl/
 └── tl.toml                  # your profile, followed users, and aliases
@@ -61,6 +62,23 @@ now following `bob` (https://example.com/bob/timeline.git)
 
 A git submodule is added at `FOLLOW/<sha3-of-url>` and the follow is recorded
 as a commit in your timeline, so you can pull updates with a single command.
+
+### 📝 Post a message
+
+```console
+$ tl post "hello world"
+posted: hello world
+```
+
+Attach files to a post and they are committed together with the message:
+
+```console
+$ tl post "check this out" --attach photo.jpg --attach notes.txt
+posted: check this out
+```
+
+Attachments are copied into `ATTACH/<post>/` inside your timeline, so the post
+carries its own content — a commit with the message and the files.
 
 ### 🔄 Sync your timeline
 

@@ -66,6 +66,22 @@
 //! * `--reverse` — show oldest posts first.
 //! * `--limit <N>` — show at most `N` posts.
 //!
+//! ### `post`
+//!
+//! Publishes a new post on your local timeline by creating a commit whose
+//! subject is the message. Files given with `--attach` are copied into a
+//! dedicated `ATTACH/<post>/` folder inside the timeline and committed in the
+//! same commit as the message, becoming the "content" of the post.
+//!
+//! ```text
+//! tl post "hello world" --attach photo.jpg --attach notes.txt
+//! ```
+//!
+//! Options:
+//!
+//! * `<MESSAGE>` — the post content (the commit message, required).
+//! * `--attach <FILE>` — a file to attach to the post; may be repeated.
+//!
 //! ### `sync`
 //!
 //! Updates your local timeline with new messages. First it pulls new commits
@@ -97,8 +113,9 @@
 //! ```text
 //! $XDG_DATA_HOME/.tl/
 //! └── timeline/            # your user timeline (a git repository)
-//!     └── FOLLOW/          # submodules of the users you follow
-//!         └── <sha3-url>/  # one folder per followed user
+//!     ├── FOLLOW/          # submodules of the users you follow
+//!     │   └── <sha3-url>/  # one folder per followed user
+//!     └── ATTACH/<post>/   # files attached to a post
 //! ```
 //!
 //! ## Format

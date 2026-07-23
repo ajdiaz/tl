@@ -11,6 +11,8 @@ complete -c tl -n '__fish_seen_subcommand_from create' -l name -r -d 'Optional d
 
 complete -c tl -n '__fish_seen_subcommand_from follow' -l alias -r -d 'Optional local alias for the followed user'
 
+complete -c tl -n '__fish_seen_subcommand_from post' -l attach -r -d 'File to attach to the post'
+
 complete -c tl -n '__fish_seen_subcommand_from list' -l limit -r -d 'Show at most N posts'
 complete -c tl -n '__fish_seen_subcommand_from list' -l user-only -d 'Only show posts from your own timeline'
 complete -c tl -n '__fish_seen_subcommand_from list' -l reverse -d 'Print oldest posts first'
