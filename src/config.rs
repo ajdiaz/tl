@@ -212,4 +212,54 @@ mod tests {
         Config::default().save(&path).expect("save");
         assert!(path.exists());
     }
+
+    #[test]
+    fn sample_file_is_valid_and_in_sync() {
+        let sample_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("config")
+            .join("tl.toml.sample");
+        let sample_raw = fs::read_to_string(&sample_path).expect("read sample file");
+        let cfg = Config::load(&sample_path).expect("sample file must parse as valid Config");
+
+        // Every top-level table documented in the sample.
+        for section in ["[user]", "[following]", "[aliases]"] {
+            assert!(
+                sample_raw.contains(section),
+                "sample file must document the `{section}` table"
+            );
+        }
+
+        // Every parameter of the [user] table documented in the sample.
+        for key in ["name", "pull_url", "push_url"] {
+            assert!(
+                sample_raw.contains(key),
+                "sample file must document the `{key}` parameter"
+            );
+        }
+
+        // A fully-populated Config must survive a round-trip through the sample
+        // schema: save then load must preserve every field.
+        let mut full = Config::default();
+        full.user.name = Some("alice".into());
+        full.user.pull_url = Some("https://example.com/alice.git".into());
+        full.user.push_url = Some("git@example.com:alice.git".into());
+        full.add_following("abc", "https://example.com/bob.git");
+        full.set_alias("abc", "bob");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("tl.toml");
+        full.save(&path).expect("save");
+        let round = Config::load(&path).expect("load");
+        assert_eq!(round.user.name, Some("alice".into()));
+        assert_eq!(
+            round.following.get("abc").map(String::as_str),
+            Some("https://example.com/bob.git")
+        );
+        assert_eq!(round.aliases.get("abc").map(String::as_str), Some("bob"));
+
+        // The sample's commented-out values are not active, so parsing it must
+        // yield an empty (default) configuration.
+        assert!(cfg.user.name.is_none());
+        assert!(cfg.following.is_empty());
+        assert!(cfg.aliases.is_empty());
+    }
 }

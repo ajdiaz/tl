@@ -1,21 +1,71 @@
+# ============================================================================
+# tl — sample configuration file
+# ============================================================================
+#
+# This is the reference for every parameter `tl` understands. Copy this file to
+# `$XDG_CONFIG_HOME/.tl/tl.toml` and edit it to suit your needs.
+#
+# Every parameter documents its default value. Parameters shown commented out
+# (`# key = ...`) are optional and fall back to their default when omitted.
+#
+# Sections:
+#   [user]      your local profile (display name, pull/push URLs)
+#   [following] users you follow (sha3 user id -> pull URL)
+#   [aliases]   display aliases (sha3 user id -> alias)
+#
+# Aliases and following entries are maintained automatically by `tl follow`,
+# but you may edit them by hand as well. Aliases are NEVER added to the
+# timeline repository.
+
+# ----------------------------------------------------------------------------
+# [user] — your local profile
+# ----------------------------------------------------------------------------
 [user]
-# The display name shown next to your own posts.
-name = "alice"
 
-# URL used to pull (read) your timeline. Required by `tl create` unless
-# given on the command line.
-pull_url = "https://example.com/alice/timeline.git"
+# The display name shown next to your own posts in `tl list`.
+#
+# Default: none (your own posts are labelled "me" in the timeline).
+# name = "alice"
 
-# URL used to push (write) your timeline. Required by `tl create` unless
-# given on the command line.
-push_url = "git@example.com:alice/timeline.git"
+# URL used to pull (read) your timeline. Required by `tl create` unless given
+# on the command line with `--pull-url`. This is the URL that identifies your
+# timeline to other users (its SHA3 digest is your user id).
+#
+# Default: none (must be provided, via config or `--pull-url`, before
+# `tl create` succeeds).
+# pull_url = "https://example.com/alice/timeline.git"
 
-# Users you follow: sha3 user id (from `tl follow`) -> repository pull URL.
-# This is kept in sync automatically by `tl follow`.
+# URL used to push (write) your timeline. Required by `tl create` unless given
+# on the command line with `--push-url`.
+#
+# Default: none (must be provided, via config or `--push-url`, before
+# `tl create` succeeds).
+# push_url = "git@example.com:alice/timeline.git"
+
+# ----------------------------------------------------------------------------
+# [following] — users you follow
+# ----------------------------------------------------------------------------
+# Map of followed users: sha3 user id (the SHA3-256 digest of the timeline pull
+# URL, 64 lowercase hex characters) -> repository pull URL.
+#
+# Entries are added automatically by `tl follow <url>`. The submodule folder
+# under `FOLLOW/<id>` in your timeline uses the same id as its name.
+#
+# Default: an empty map (you follow nobody).
 [following]
-"c52f5b08e1f0e64c38a0e6d7c9d1a5f8e0e8f4f5c0c9d8e7f6a5b4c3d2e1f0a9" = "https://example.com/bob/timeline.git"
+# "c52f5b08e1f0e64c38a0e6d7c9d1a5f8e0e8f4f5c0c9d8e7f6a5b4c3d2e1f0a9" = "https://example.com/bob/timeline.git"
 
-# Display aliases: sha3 user id -> alias. These are for display only and are
-# never added to the user timeline repository.
+# ----------------------------------------------------------------------------
+# [aliases] — display aliases for users you follow
+# ----------------------------------------------------------------------------
+# Map of display aliases: sha3 user id -> alias. The alias is used instead of
+# the truncated user id when `tl list` shows posts from that user.
+#
+# Aliases are only stored here, in your config file. They are never written
+# into the timeline repository, so other users never see them.
+#
+# Entries are added automatically by `tl follow <url> --alias <name>`.
+#
+# Default: an empty map (users are shown by their truncated SHA3 id).
 [aliases]
-"c52f5b08e1f0e64c38a0e6d7c9d1a5f8e0e8f4f5c0c9d8e7f6a5b4c3d2e1f0a9" = "bob"
+# "c52f5b08e1f0e64c38a0e6d7c9d1a5f8e0e8f4f5c0c9d8e7f6a5b4c3d2e1f0a9" = "bob"
