@@ -1,0 +1,21 @@
+[user]
+# The display name shown next to your own posts.
+name = "alice"
+
+# URL used to pull (read) your timeline. Required by `tl create` unless
+# given on the command line.
+pull_url = "https://example.com/alice/timeline.git"
+
+# URL used to push (write) your timeline. Required by `tl create` unless
+# given on the command line.
+push_url = "git@example.com:alice/timeline.git"
+
+# Users you follow: sha3 user id (from `tl follow`) -> repository pull URL.
+# This is kept in sync automatically by `tl follow`.
+[following]
+"c52f5b08e1f0e64c38a0e6d7c9d1a5f8e0e8f4f5c0c9d8e7f6a5b4c3d2e1f0a9" = "https://example.com/bob/timeline.git"
+
+# Display aliases: sha3 user id -> alias. These are for display only and are
+# never added to the user timeline repository.
+[aliases]
+"c52f5b08e1f0e64c38a0e6d7c9d1a5f8e0e8f4f5c0c9d8e7f6a5b4c3d2e1f0a9" = "bob"

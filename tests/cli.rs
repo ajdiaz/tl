@@ -1,0 +1,175 @@
+//! End-to-end integration tests for the `tl` binary.
+//!
+//! These tests run the real `tl` binary against real git repositories created
+//! in temporary directories. No network is ever touched: "remote" timelines are
+//! simulated with local bare repositories, and submodules are added using local
+//! paths.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tempfile::TempDir;
+
+const BIN: &str = env!("CARGO_BIN_EXE_tl");
+
+/// Run a `tl` command with overridden data/config directories.
+fn tl(data: &Path, config: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(BIN)
+        .arg("--data")
+        .arg(data)
+        .arg("--config")
+        .arg(config)
+        .args(args)
+        .output()
+        .expect("failed to spawn tl")
+}
+
+/// Assert that a command succeeded, returning its combined output.
+fn ok(data: &Path, config: &Path, args: &[&str]) -> String {
+    let out = tl(data, config, args);
+    assert!(
+        out.status.success(),
+        "command {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut s = String::from_utf8_lossy(&out.stdout).into_owned();
+    s.push_str(&String::from_utf8_lossy(&out.stderr));
+    s
+}
+
+/// Run a git command in a directory.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .expect("failed to spawn git");
+    assert!(
+        out.status.success(),
+        "git {:?} failed: {}",
+        args,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// Create a local repository with one commit, simulating a remote user
+/// timeline. Returns its path.
+fn make_remote_remote(dir: &Path, name: &str, post: &str) -> PathBuf {
+    let remote = dir.join(name);
+    std::fs::create_dir_all(&remote).expect("mkdir");
+    git(&remote, &["init", "--quiet", "-b", "main"]);
+    git(&remote, &["config", "user.email", "test@example.com"]);
+    git(&remote, &["config", "user.name", name]);
+    git(&remote, &["commit", "--allow-empty", "-m", post]);
+    remote
+}
+
+#[test]
+fn full_lifecycle_create_follow_list() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // Create the local timeline.
+    let out = ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--pull-url",
+            "https://example.com/alice/timeline.git",
+            "--push-url",
+            "git@example.com:alice/timeline.git",
+            "--name",
+            "alice",
+        ],
+    );
+    assert!(out.contains("timeline created"));
+
+    // Post to the local timeline by committing directly.
+    let timeline = data.join("timeline");
+    git(&timeline, &["config", "user.email", "alice@example.com"]);
+    git(&timeline, &["config", "user.name", "alice"]);
+    git(&timeline, &["commit", "--allow-empty", "-m", "hello world"]);
+
+    // Create a remote timeline and follow it.
+    let remote = make_remote_remote(dir.path(), "bob", "bob's first post");
+    ok(
+        &data,
+        &config,
+        &["follow", &remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // List should show both alice's and bob's posts.
+    let list = ok(&data, &config, &["list"]);
+    assert!(list.contains("hello world"), "list was:\n{list}");
+    assert!(list.contains("bob's first post"), "list was:\n{list}");
+    assert!(list.contains("bob"), "list was:\n{list}");
+
+    // user-only list hides bob's posts.
+    let mine = ok(&data, &config, &["list", "--user-only"]);
+    assert!(mine.contains("hello world"));
+    assert!(!mine.contains("bob's first post"), "mine was:\n{mine}");
+}
+
+#[test]
+fn list_requires_create() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["list"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
+}
+
+#[test]
+fn follow_requires_create() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["follow", "https://example.com/bob.git"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
+}
+
+#[test]
+fn create_twice_fails() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "q"],
+    );
+    let out = tl(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "q"],
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("already exists"));
+}
+
+#[test]
+fn config_values_are_used_as_fallbacks() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // Write a config that already has the URLs.
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        "[user]\npull_url = \"https://cfg.example.com/pull.git\"\npush_url = \"git@cfg.example.com:push.git\"\n",
+    )
+    .expect("write");
+
+    // create without CLI URLs uses the config values.
+    let out = ok(&data, &config, &["create"]);
+    assert!(out.contains("timeline created"));
+}

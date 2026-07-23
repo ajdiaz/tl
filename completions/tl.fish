@@ -1,0 +1,16 @@
+# fish completion for tl
+complete -c tl -f
+complete -c tl -n '__fish_use_subcommand' -s h -l help -d 'Print help information'
+complete -c tl -n '__fish_use_subcommand' -s V -l version -d 'Print version information'
+complete -c tl -n '__fish_use_subcommand' -l config -r -d 'Override the configuration file path'
+complete -c tl -n '__fish_use_subcommand' -l data -r -d 'Override the data root directory'
+
+complete -c tl -n '__fish_seen_subcommand_from create' -l pull-url -r -d 'URL used to pull the timeline'
+complete -c tl -n '__fish_seen_subcommand_from create' -l push-url -r -d 'URL used to push the timeline'
+complete -c tl -n '__fish_seen_subcommand_from create' -l name -r -d 'Optional display name for the local user'
+
+complete -c tl -n '__fish_seen_subcommand_from follow' -l alias -r -d 'Optional local alias for the followed user'
+
+complete -c tl -n '__fish_seen_subcommand_from list' -l limit -r -d 'Show at most N posts'
+complete -c tl -n '__fish_seen_subcommand_from list' -l user-only -d 'Only show posts from your own timeline'
+complete -c tl -n '__fish_seen_subcommand_from list' -l reverse -d 'Print oldest posts first'

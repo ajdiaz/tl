@@ -1,0 +1,53 @@
+# bash completion for tl
+_tl() {
+    local cur prev commands global_opts
+    COMPREPLY=()
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    prev="${COMP_WORDS[COMP_CWORD-1]}"
+    commands="create follow list"
+    global_opts="--config --data --help --version"
+
+    if [[ ${COMP_CWORD} -eq 1 ]]; then
+        COMPREPLY=( $(compgen -W "${commands} ${global_opts}" -- "${cur}") )
+        return 0
+    fi
+
+    case "${prev}" in
+        --config|--data)
+            COMPREPLY=( $(compgen -f -- "${cur}") )
+            return 0
+            ;;
+    esac
+
+    case "${COMP_WORDS[1]}" in
+        create)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--pull-url --push-url --name --help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        follow)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--alias --help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        list)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        --*)
+            COMPREPLY=( $(compgen -W "${global_opts}" -- "${cur}") )
+            ;;
+    esac
+    return 0
+}
+complete -F _tl tl

@@ -1,0 +1,15 @@
+//! Command implementations for the `tl` CLI.
+//!
+//! Each subcommand lives in its own module:
+//!
+//! * [`create`] — bootstrap the local user timeline repository.
+//! * [`follow`] — subscribe to another user's timeline.
+//! * [`list`] — render the aggregated timeline.
+//!
+//! Commands depend only on the [`crate::git::Git`] trait, the resolved
+//! [`crate::paths::Paths`], and the [`crate::config::Config`], which keeps them
+//! easy to unit-test with in-memory mocks.
+
+pub mod create;
+pub mod follow;
+pub mod list;

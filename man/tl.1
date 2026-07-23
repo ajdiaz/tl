@@ -1,0 +1,92 @@
+.TH TL 1 "August 2026" "tl 0.1.0" "User Commands"
+.SH NAME
+tl \- a social network built on top of git
+.SH SYNOPSIS
+.B tl
+[\fI--config\fR \fIPATH\fR] [\fI--data\fR \fIPATH\fR]
+.I COMMAND
+[\fIOPTIONS\fR]
+.SH DESCRIPTION
+.B tl
+(aka timeline) turns a plain git repository into a micro-blogging platform.
+Every post is a commit: the commit message is the post content, and any
+attached document or image becomes the commit content. Following another user
+creates a git submodule under the
+.B FOLLOW/
+folder of your own timeline repository.
+.PP
+Users are identified by the SHA3-256 hex digest of their repository pull URL.
+Aliases defined in the configuration file are used for display only and are
+never added to the timeline repository.
+.SH COMMANDS
+.SS create
+Create the local user timeline repository.
+.TP
+.BI "\-\-pull\-url " URL
+URL used to pull (read) the timeline. Required unless present in the config file.
+.TP
+.BI "\-\-push\-url " URL
+URL used to push (write) the timeline. Required unless present in the config file.
+.TP
+.BI "\-\-name " NAME
+Optional display name for the local user.
+.SS follow
+Follow another user's timeline by adding it as a submodule under
+.BR FOLLOW/<sha3-of-url> .
+.TP
+.I URL
+Pull URL of the timeline to follow.
+.TP
+.BI "\-\-alias " NAME
+Optional local alias for the followed user, stored in the config file only.
+.SS list
+List posts from your timeline and the users you follow, newest first.
+.TP
+.BI "\-\-limit " N
+Show at most N posts.
+.TP
+.B \-\-user\-only
+Only show posts from your own timeline.
+.TP
+.B \-\-reverse
+Print oldest posts first.
+.SH GLOBAL OPTIONS
+.TP
+.BI "\-\-config " PATH
+Override the configuration file path.
+.TP
+.BI "\-\-data " PATH
+Override the data root directory where the timeline lives.
+.TP
+.B \-\-help
+Print help information.
+.TP
+.B \-\-version
+Print version information.
+.SH FILES
+.TP
+.I $XDG_DATA_HOME/.tl/timeline
+The user timeline git repository. Inside it, the
+.B FOLLOW/
+folder holds submodules of followed users.
+.TP
+.I $XDG_CONFIG_HOME/.tl/tl.toml
+The configuration file: user profile, followed users, and aliases.
+.SH CONFIGURATION
+The configuration file is TOML. See
+.B config/tl.toml.sample
+in the source tree for a commented example.
+.SH ENVIRONMENT
+.B tl
+follows the XDG Base Directory Specification via the
+.BR XDG_DATA_HOME ", " XDG_CONFIG_HOME
+and
+.B HOME
+environment variables.
+.SH EXIT STATUS
+.B 0
+on success, non-zero on failure.
+.SH LICENSE
+MIT. See the COPYING file in the source distribution.
+.SH SEE ALSO
+.BR git (1), git-submodule(1)

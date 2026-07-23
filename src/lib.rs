@@ -1,0 +1,103 @@
+//! # tl — a social network built on top of git
+//!
+//! `tl` (aka **timeline**) is a command-line application that turns a plain git
+//! repository into a micro-blogging platform. Every post is a commit: the commit
+//! message is the post content, and any attached document or image becomes the
+//! commit content. Following another user creates a git submodule under the
+//! `FOLLOW/` folder of your own timeline repository.
+//!
+//! Timelines are identified by the SHA3-256 digest of their repository URL.
+//! Folders on disk and display names are derived from that digest, while the
+//! user can define human-friendly aliases in the configuration file (aliases are
+//! never stored in the timeline repository itself).
+//!
+//! This crate provides both the `tl` binary (see [`commands`]) and a small
+//! library surface you can embed in other tools.
+//!
+//! ## Commands
+//!
+//! ### `create`
+//!
+//! Creates a local timeline repository for the user. Both a pull (read) and a
+//! push (write) URL are required, either from the command line or from the
+//! configuration file.
+//!
+//! ```text
+//! tl create --pull-url https://git.example.com/u/alice.git \
+//!            --push-url  git@example.com:alice/timeline.git
+//! ```
+//!
+//! Options:
+//!
+//! * `--pull-url <URL>` — URL used to pull (read) the timeline. If omitted, the
+//!   value from the configuration file is used.
+//! * `--push-url <URL>` — URL used to push (write) the timeline. If omitted, the
+//!   value from the configuration file is used.
+//! * `--name <NAME>` — optional display name stored in the configuration file.
+//!
+//! ### `follow`
+//!
+//! Follows another user's timeline by adding their repository as a submodule
+//! under `FOLLOW/<sha3-of-url>` inside your own timeline.
+//!
+//! ```text
+//! tl follow https://git.example.com/u/bob.git --alias bob
+//! ```
+//!
+//! Options:
+//!
+//! * `<URL>` — the pull URL of the timeline to follow (required).
+//! * `--alias <NAME>` — optional local alias for the followed user, stored in
+//!   the configuration file only.
+//!
+//! ### `list`
+//!
+//! Lists posts from your own timeline and, unless `--user-only` is given, from
+//! every timeline you follow. Posts are sorted newest-first by default.
+//!
+//! ```text
+//! tl list --limit 20
+//! ```
+//!
+//! Options:
+//!
+//! * `--user-only` — only show posts from your own timeline.
+//! * `--reverse` — show oldest posts first.
+//! * `--limit <N>` — show at most `N` posts.
+//!
+//! ### Global options
+//!
+//! * `--config <PATH>` — override the path to the configuration file.
+//! * `--data <PATH>` — override the directory that holds the timeline
+//!   repository.
+//!
+//! ## Configuration
+//!
+//! The configuration file lives at `$XDG_CONFIG_HOME/.tl/tl.toml` (or
+//! `~/.config/.tl/tl.toml`). See [`config`] for the schema. A sample file is
+//! shipped at `config/tl.toml.sample` in the repository.
+//!
+//! ## Storage layout
+//!
+//! ```text
+//! $XDG_DATA_HOME/.tl/
+//! └── timeline/            # your user timeline (a git repository)
+//!     └── FOLLOW/          # submodules of the users you follow
+//!         └── <sha3-url>/  # one folder per followed user
+//! ```
+//!
+//! ## Format
+//!
+//! * User identity: SHA3-256 hex digest of the repository pull URL (64 chars).
+//! * Git log format for posts: `%H\x1f%an\x1f%aI\x1f%s` (commit, author, ISO
+//!   8601 date, subject).
+//!
+//! ## License
+//!
+//! MIT — see `COPYING` in the repository root.
+
+pub mod commands;
+pub mod config;
+pub mod git;
+pub mod ids;
+pub mod paths;

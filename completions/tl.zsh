@@ -1,0 +1,50 @@
+#compdef tl
+# zsh completion for tl
+_tl() {
+    local -a commands
+    commands=(
+        'create:Create the local user timeline repository'
+        'follow:Follow another user timeline'
+        'list:List posts from your timeline and the users you follow'
+    )
+
+    _arguments -C \
+        '--config[Override the configuration file path]:file:_files' \
+        '--data[Override the data root directory]:dir:_directories' \
+        '--help[Print help information]' \
+        '--version[Print version information]' \
+        '1:command:->cmd' \
+        '*::arg:->args'
+
+    case $state in
+        cmd)
+            _describe 'command' commands
+            ;;
+        args)
+            case $words[1] in
+                create)
+                    _arguments \
+                        '--pull-url[URL used to pull the timeline]:url:' \
+                        '--push-url[URL used to push the timeline]:url:' \
+                        '--name[Optional display name for the local user]:name:' \
+                        '--help[Print help information]'
+                    ;;
+                follow)
+                    _arguments \
+                        '--alias[Optional local alias for the followed user]:alias:' \
+                        '--help[Print help information]' \
+                        '1:url:'
+                    ;;
+                list)
+                    _arguments \
+                        '--limit[Show at most N posts]:N:' \
+                        '--user-only[Only show posts from your own timeline]' \
+                        '--reverse[Print oldest posts first]' \
+                        '--help[Print help information]'
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+_tl "$@"
