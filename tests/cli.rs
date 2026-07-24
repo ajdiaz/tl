@@ -525,3 +525,48 @@ fn unknown_repo_flag_fails() {
     let out = tl(&data, &config, &["list", "--repo", "nope"]);
     assert!(!out.status.success());
 }
+
+#[test]
+fn follow_empty_repo_fails_and_leaves_timeline_clean() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "q"],
+    );
+    let timeline = default_timeline(&data);
+
+    // An empty remote (no commits) cannot be followed.
+    let empty = dir.path().join("empty-remote");
+    std::fs::create_dir_all(&empty).expect("mkdir");
+    git(&empty, &["init", "--quiet", "-b", "main"]);
+
+    let out = tl(
+        &data,
+        &config,
+        &["follow", &empty.to_string_lossy(), "--alias", "bob"],
+    );
+    assert!(!out.status.success());
+
+    // The timeline must have no dirty or untracked files after the failure,
+    // and it must be possible to retry without a leftover git directory.
+    assert_eq!(
+        git(&timeline, &["status", "--short"]),
+        "",
+        "timeline is dirty"
+    );
+    let retry = tl(
+        &data,
+        &config,
+        &["follow", &empty.to_string_lossy(), "--alias", "bob"],
+    );
+    assert!(!retry.status.success());
+    assert_eq!(
+        git(&timeline, &["status", "--short"]),
+        "",
+        "timeline is dirty after retry"
+    );
+}

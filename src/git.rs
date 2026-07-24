@@ -9,7 +9,9 @@
 //!
 //! * `git init` — create a fresh timeline repository.
 //! * `git remote add` / `git remote set-url --push` — configure pull/push URLs.
-//! * `git submodule add` — register a followed user under `FOLLOW/<id>`.
+//! * `git submodule add` — register a followed user under `FOLLOW/<id>`; on
+//!   failure any partially-cloned directory and `.gitmodules` changes are
+//!   removed so the timeline stays clean.
 //! * `git add` — stage an attached file before posting.
 //! * `git commit` — record a follow or post in a timeline.
 //! * `git log` — enumerate posts (commits).
@@ -115,6 +117,30 @@ impl SystemGit {
         let out = self.run(cwd, args)?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
+
+    /// Remove any partial state a failed `git submodule add` may have left.
+    ///
+    /// Deletes the partially cloned submodule working-tree directory and the
+    /// gitdir git may have stored under `.git/modules/`, then restores
+    /// `.gitmodules` and the index to their committed state. Best-effort: a
+    /// failure to clean up is ignored so the original error is not masked.
+    ///
+    /// # Arguments
+    ///
+    /// * `dir` — the repository directory.
+    /// * `rel` — the submodule path relative to `dir`.
+    fn cleanup_partial_submodule(&self, dir: &Path, rel: &Path) -> Result<(), GitError> {
+        let _ = std::fs::remove_dir_all(dir.join(rel));
+        let _ = std::fs::remove_dir_all(dir.join(".git").join("modules").join(rel));
+        // Unstage the submodule gitlink and any `.gitmodules` changes, then
+        // restore `.gitmodules` from the index so nothing stays modified.
+        // Failures are ignored: the paths may not exist in the index yet.
+        let rel = rel.to_string_lossy().into_owned();
+        let _ = self.run(dir, &["reset", "--", &rel]);
+        let _ = self.run(dir, &["reset", "--", ".gitmodules"]);
+        let _ = self.run(dir, &["checkout", "--", ".gitmodules"]);
+        Ok(())
+    }
 }
 
 impl Git for SystemGit {
@@ -145,7 +171,7 @@ impl Git for SystemGit {
         })?;
         // Allow `file://` and local-path URLs so `tl follow` works with local
         // repositories (and tests never need the network).
-        self.run(
+        let result = self.run(
             dir,
             &[
                 "-c",
@@ -156,8 +182,14 @@ impl Git for SystemGit {
                 url,
                 path_str,
             ],
-        )?;
-        Ok(())
+        );
+        if result.is_err() {
+            // A failed `submodule add` can leave the partially-cloned
+            // submodule directory and staged `.gitmodules` changes behind.
+            // Remove them so the timeline stays clean and retryable.
+            self.cleanup_partial_submodule(dir, rel)?;
+        }
+        result.map(|_| ())
     }
 
     fn log(&self, dir: &Path) -> Result<Vec<Commit>, GitError> {
