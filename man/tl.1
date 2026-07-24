@@ -55,6 +55,13 @@ Only show posts from your own timeline.
 .TP
 .B \-\-reverse
 Print oldest posts first.
+.TP
+.BI "\-\-date\-format " FORMAT
+strftime-style format used to render the date of each post. Overrides the
+.B [list] date_format
+value from the configuration file. Defaults to
+.B %Y-%m-%d %H:%M:%S
+(YYYY-mm-dd HH:MM:ss).
 .SS post
 Publish a new post on your timeline by creating a commit whose subject is the
 message.

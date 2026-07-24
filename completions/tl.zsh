@@ -42,6 +42,7 @@ _tl() {
                         '--limit[Show at most N posts]:N:' \
                         '--user-only[Only show posts from your own timeline]' \
                         '--reverse[Print oldest posts first]' \
+                        '--date-format[strftime-style format for post dates]:format:' \
                         '--help[Print help information]'
                     ;;
                 post)

@@ -270,6 +270,65 @@ fn post_commits_message_and_attachments() {
 }
 
 #[test]
+fn list_date_format_cli_overrides_config() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // Configure a date_format in the config file.
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(&config, "[list]\ndate_format = \"%Y/%m/%d\"\n").expect("write");
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "q"],
+    );
+    let timeline = data.join("timeline");
+    git(&timeline, &["commit", "--allow-empty", "-m", "dated post"]);
+
+    // Without --date-format, the config value is used.
+    let cfg_list = ok(&data, &config, &["list"]);
+    assert!(
+        cfg_list.contains(&format_date_like("/")),
+        "config format not applied:\n{cfg_list}"
+    );
+
+    // --date-format always wins over the config value.
+    let cli_list = ok(&data, &config, &["list", "--date-format", "%Y-%m-%d"]);
+    assert!(
+        cli_list.contains(&format_date_like("-")),
+        "cli format not applied:\n{cli_list}"
+    );
+}
+
+/// Return the current date formatted with the given separator, used to match
+/// `tl list` output which always renders the current date.
+fn format_date_like(sep: &str) -> String {
+    let now = time_ymd();
+    if sep == "/" {
+        format!("{}/{}/{}", now[0], now[1], now[2])
+    } else {
+        format!("{}-{}-{}", now[0], now[1], now[2])
+    }
+}
+
+fn time_ymd() -> [String; 3] {
+    let out = std::process::Command::new("date")
+        .args(["+%Y %m %d"])
+        .output()
+        .expect("date");
+    let s = String::from_utf8_lossy(&out.stdout);
+    let mut it = s.split_whitespace();
+    [
+        it.next().unwrap().to_string(),
+        it.next().unwrap().to_string(),
+        it.next().unwrap().to_string(),
+    ]
+}
+
+#[test]
 fn post_requires_create() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

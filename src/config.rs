@@ -5,8 +5,9 @@
 //!
 //! * the local user's pull and push URLs,
 //! * a human-friendly display name,
-//! * a map of followed users (sha3 id → pull URL), and
-//! * a map of aliases (sha3 id → alias) for display purposes.
+//! * a map of followed users (sha3 id → pull URL),
+//! * a map of aliases (sha3 id → alias) for display purposes, and
+//! * options for the `list` command (e.g. the date format).
 //!
 //! Aliases are **never** stored inside the timeline repository; they only live
 //! in this configuration file.
@@ -18,6 +19,9 @@
 //! name = "alice"
 //! pull_url = "https://example.com/alice/timeline.git"
 //! push_url = "git@example.com:alice/timeline.git"
+//!
+//! [list]
+//! date_format = "%Y-%m-%d %H:%M:%S"
 //!
 //! [following]
 //! "3f4a..." = "https://example.com/bob/timeline.git"
@@ -56,6 +60,18 @@ pub struct Config {
     /// Display aliases: sha3 user id → alias.
     #[serde(default)]
     pub aliases: BTreeMap<String, String>,
+    /// Options for the `list` command.
+    #[serde(default)]
+    pub list: List,
+}
+
+/// Options that tune the `list` command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct List {
+    /// `strftime`-style format used to render post dates.
+    ///
+    /// The CLI `--date-format` flag always overrides this value.
+    pub date_format: Option<String>,
 }
 
 impl Config {
@@ -152,6 +168,15 @@ impl Config {
     pub fn followed_url(&self, id: &str) -> Option<&str> {
         self.following.get(id).map(String::as_str)
     }
+
+    /// The `strftime` date format configured for the `list` command.
+    ///
+    /// # Returns
+    ///
+    /// `Some(format)` when set in the config file, `None` otherwise.
+    pub fn date_format(&self) -> Option<&str> {
+        self.list.date_format.as_deref()
+    }
 }
 
 #[cfg(test)]
@@ -222,15 +247,15 @@ mod tests {
         let cfg = Config::load(&sample_path).expect("sample file must parse as valid Config");
 
         // Every top-level table documented in the sample.
-        for section in ["[user]", "[following]", "[aliases]"] {
+        for section in ["[user]", "[list]", "[following]", "[aliases]"] {
             assert!(
                 sample_raw.contains(section),
                 "sample file must document the `{section}` table"
             );
         }
 
-        // Every parameter of the [user] table documented in the sample.
-        for key in ["name", "pull_url", "push_url"] {
+        // Every parameter of the [user] and [list] tables documented in the sample.
+        for key in ["name", "pull_url", "push_url", "date_format"] {
             assert!(
                 sample_raw.contains(key),
                 "sample file must document the `{key}` parameter"
@@ -243,6 +268,7 @@ mod tests {
         full.user.name = Some("alice".into());
         full.user.pull_url = Some("https://example.com/alice.git".into());
         full.user.push_url = Some("git@example.com:alice.git".into());
+        full.list.date_format = Some("%Y/%m/%d".into());
         full.add_following("abc", "https://example.com/bob.git");
         full.set_alias("abc", "bob");
         let dir = tempfile::tempdir().expect("tempdir");
@@ -255,6 +281,7 @@ mod tests {
             Some("https://example.com/bob.git")
         );
         assert_eq!(round.aliases.get("abc").map(String::as_str), Some("bob"));
+        assert_eq!(round.date_format(), Some("%Y/%m/%d"));
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

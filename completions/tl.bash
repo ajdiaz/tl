@@ -39,7 +39,7 @@ _tl() {
         list)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --date-format --help" -- "${cur}") )
                     return 0
                     ;;
             esac

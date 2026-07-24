@@ -11,6 +11,49 @@ use crate::config::Config;
 use crate::git::{Commit, Git};
 use crate::paths::Paths;
 
+/// Default `strftime` format for post dates: `YYYY-mm-dd HH:MM:ss`.
+pub const DEFAULT_DATE_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
+
+/// Resolve the effective date format for a `list` run.
+///
+/// The CLI `--date-format` flag wins over the config file value, which in turn
+/// wins over the [`DEFAULT_DATE_FORMAT`].
+///
+/// # Arguments
+///
+/// * `cli` — the format given on the command line, if any.
+/// * `config` — the configuration holding a possible `list.date_format`.
+///
+/// # Returns
+///
+/// The effective format string.
+pub fn resolve_date_format(cli: Option<&str>, config: &Config) -> String {
+    cli.or_else(|| config.date_format())
+        .unwrap_or(DEFAULT_DATE_FORMAT)
+        .to_string()
+}
+
+/// Format an ISO 8601 date string with a `strftime` format.
+///
+/// The commit dates produced by the git backend use the `%aI` (author date)
+/// ISO 8601 representation. When the string cannot be parsed the input is
+/// returned unchanged.
+///
+/// # Arguments
+///
+/// * `iso` — an ISO 8601 date string.
+/// * `format` — the `strftime`-style format to render with.
+///
+/// # Returns
+///
+/// The formatted date, or `iso` unchanged when it is not parseable.
+pub fn format_date(iso: &str, format: &str) -> String {
+    match chrono::DateTime::parse_from_rfc3339(iso) {
+        Ok(dt) => dt.format(format).to_string(),
+        Err(_) => iso.to_string(),
+    }
+}
+
 /// A single rendered post with its origin label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Post {
@@ -226,5 +269,56 @@ mod tests {
         let git = MockGit::new();
         let err = run(&git, &paths, &Config::default(), None, false, false).unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
+    }
+
+    #[test]
+    fn format_date_defaults_to_readable() {
+        assert_eq!(
+            format_date("2026-01-02T13:04:05+00:00", DEFAULT_DATE_FORMAT),
+            "2026-01-02 13:04:05"
+        );
+    }
+
+    #[test]
+    fn format_date_honours_custom_format() {
+        assert_eq!(
+            format_date("2026-01-02T13:04:05+00:00", "%d/%m/%Y"),
+            "02/01/2026"
+        );
+    }
+
+    #[test]
+    fn format_date_preserves_timezone() {
+        assert_eq!(
+            format_date("2026-01-02T13:04:05+02:00", DEFAULT_DATE_FORMAT),
+            "2026-01-02 13:04:05"
+        );
+    }
+
+    #[test]
+    fn format_date_falls_back_on_unparseable_input() {
+        assert_eq!(format_date("not-a-date", DEFAULT_DATE_FORMAT), "not-a-date");
+    }
+
+    #[test]
+    fn resolve_date_format_prioritises_cli() {
+        let mut config = Config::default();
+        config.list.date_format = Some("%Y/%m/%d".into());
+        assert_eq!(resolve_date_format(Some("%H:%M"), &config), "%H:%M");
+    }
+
+    #[test]
+    fn resolve_date_format_falls_back_to_config() {
+        let mut config = Config::default();
+        config.list.date_format = Some("%Y/%m/%d".into());
+        assert_eq!(resolve_date_format(None, &config), "%Y/%m/%d");
+    }
+
+    #[test]
+    fn resolve_date_format_defaults_when_unset() {
+        assert_eq!(
+            resolve_date_format(None, &Config::default()),
+            DEFAULT_DATE_FORMAT
+        );
     }
 }

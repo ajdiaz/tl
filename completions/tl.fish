@@ -16,3 +16,4 @@ complete -c tl -n '__fish_seen_subcommand_from post' -l attach -r -d 'File to at
 complete -c tl -n '__fish_seen_subcommand_from list' -l limit -r -d 'Show at most N posts'
 complete -c tl -n '__fish_seen_subcommand_from list' -l user-only -d 'Only show posts from your own timeline'
 complete -c tl -n '__fish_seen_subcommand_from list' -l reverse -d 'Print oldest posts first'
+complete -c tl -n '__fish_seen_subcommand_from list' -l date-format -r -d 'strftime-style format for post dates'

@@ -9,7 +9,8 @@
 //! * `tl create --pull-url <URL> --push-url <URL> [--name <NAME>]` — bootstrap
 //!   the local user timeline repository.
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
-//! * `tl list [--limit <N>] [--user-only] [--reverse]` — print the timeline.
+//! * `tl list [--limit <N>] [--user-only] [--reverse] [--date-format <FMT>]` —
+//!   print the timeline, formatting post dates with `FMT` (strftime-style).
 //! * `tl post <MESSAGE> [--attach <FILE>]...` — publish a post, optionally
 //!   attaching files that are committed together with the message.
 //! * `tl sync` — pull new messages from your remote and followed users.
@@ -96,6 +97,10 @@ struct ListArgs {
     /// Print oldest posts first.
     #[arg(long)]
     reverse: bool,
+    /// strftime-style format for post dates. Overrides `list.date_format` in
+    /// the config file.
+    #[arg(long)]
+    date_format: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -151,10 +156,14 @@ fn run() -> Result<()> {
                 args.user_only,
                 args.reverse,
             )?;
+            let date_format =
+                commands::list::resolve_date_format(args.date_format.as_deref(), &config);
             for post in posts {
                 println!(
                     "{}  {:>12}  {}",
-                    post.commit.date, post.source, post.commit.message
+                    commands::list::format_date(&post.commit.date, &date_format),
+                    post.source,
+                    post.commit.message
                 );
             }
             Ok(())

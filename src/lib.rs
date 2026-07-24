@@ -69,6 +69,10 @@
 //! * `--user-only` — only show posts from your own timeline.
 //! * `--reverse` — show oldest posts first.
 //! * `--limit <N>` — show at most `N` posts.
+//! * `--date-format <FMT>` — `strftime`-style format for post dates; defaults
+//!   to `%Y-%m-%d %H:%M:%S` (`YYYY-mm-dd HH:MM:ss`). When set in the config
+//!   file under `[list] date_format` it is used unless this flag is given, in
+//!   which case the flag always wins.
 //!
 //! ### `post`
 //!

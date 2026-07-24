@@ -99,18 +99,26 @@ from every user you follow. Run it anytime you want to catch up.
 
 ```console
 $ tl list
-2026-08-01T15:25:30+00:00         alice  hello world 🌍
-2026-08-01T15:20:00+00:00           bob  check out this cool trick
-2026-08-01T15:10:00+00:00         alice  first post!
+2026-08-01 15:25:30         alice  hello world 🌍
+2026-08-01 15:20:00           bob  check out this cool trick
+2026-08-01 15:10:00         alice  first post!
+```
+
+By default post dates are rendered as `YYYY-mm-dd HH:MM:ss`. Pass a
+`strftime`-style format to change it:
+
+```console
+$ tl list --date-format "%Y/%m/%d"
 ```
 
 Options:
 
-| Option        | Description                                    |
-|---------------|------------------------------------------------|
-| `--limit <N>` | Show at most `N` posts.                        |
-| `--user-only` | Only show posts from your own timeline.        |
-| `--reverse`   | Print oldest posts first.                      |
+| Option                 | Description                                             |
+|------------------------|---------------------------------------------------------|
+| `--limit <N>`          | Show at most `N` posts.                                 |
+| `--user-only`          | Only show posts from your own timeline.                 |
+| `--reverse`            | Print oldest posts first.                               |
+| `--date-format <FMT>`  | `strftime`-style format for post dates. Overrides the config value. |
 
 ### 🌐 Global options
 
@@ -139,6 +147,9 @@ The config file (`$XDG_CONFIG_HOME/tl/tl.toml`) is where your profile lives:
 name = "alice"
 pull_url = "https://example.com/alice/timeline.git"
 push_url = "git@example.com:alice/timeline.git"
+
+[list]
+date_format = "%Y-%m-%d %H:%M:%S"
 
 [following]
 "<sha3-of-url>" = "https://example.com/bob/timeline.git"

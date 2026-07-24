@@ -10,6 +10,7 @@
 #
 # Sections:
 #   [user]      your local profile (display name, pull/push URLs)
+#   [list]      options for the `tl list` command
 #   [following] users you follow (sha3 user id -> pull URL)
 #   [aliases]   display aliases (sha3 user id -> alias)
 #
@@ -41,6 +42,17 @@
 # Default: none (must be provided, via config or `--push-url`, before
 # `tl create` succeeds).
 # push_url = "git@example.com:alice/timeline.git"
+
+# ----------------------------------------------------------------------------
+# [list] — options for the `tl list` command
+# ----------------------------------------------------------------------------
+[list]
+
+# strftime-style format used to render the date of each post in `tl list`.
+# The `--date-format` flag on the command line always overrides this value.
+#
+# Default: "%Y-%m-%d %H:%M:%S" (i.e. YYYY-mm-dd HH:MM:ss).
+# date_format = "%Y-%m-%d %H:%M:%S"
 
 # ----------------------------------------------------------------------------
 # [following] — users you follow
