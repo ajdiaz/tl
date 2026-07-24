@@ -4,6 +4,7 @@
 //!
 //! * [`create`] — bootstrap the local user timeline repository.
 //! * [`follow`] — subscribe to another user's timeline.
+//! * [`info`] — show details about the local timeline.
 //! * [`list`] — render the aggregated timeline.
 //! * [`post`] — publish a message (with optional attachments) on your timeline.
 //! * [`sync`] — pull new messages from your remote and followed users.
@@ -14,6 +15,7 @@
 
 pub mod create;
 pub mod follow;
+pub mod info;
 pub mod list;
 pub mod post;
 pub mod sync;

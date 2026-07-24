@@ -55,6 +55,18 @@
 //! * `--alias <NAME>` — optional local alias for the followed user, stored in
 //!   the configuration file only.
 //!
+//! ### `info`
+//!
+//! Shows details about the local timeline: its location on disk, the pull and
+//! push URLs, the SHA3 user id, the configured display name, the number of
+//! messages in the timeline, and the number of followed users.
+//!
+//! ```text
+//! tl info
+//! ```
+//!
+//! `info` has no options of its own.
+//!
 //! ### `list`
 //!
 //! Lists posts from your own timeline and, unless `--user-only` is given, from

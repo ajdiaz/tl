@@ -5,6 +5,7 @@ _tl() {
     commands=(
         'create:Create the local user timeline repository'
         'follow:Follow another user timeline'
+        'info:Show details about the local timeline'
         'list:List posts from your timeline and the users you follow'
         'post:Publish a new post on your timeline'
         'sync:Update your local timeline with new messages'

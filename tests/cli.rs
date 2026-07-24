@@ -349,6 +349,65 @@ fn sync_requires_create() {
 }
 
 #[test]
+fn info_shows_timeline_details() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let pull_url = "https://example.com/alice/timeline.git";
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--pull-url",
+            pull_url,
+            "--push-url",
+            "git@example.com:alice.git",
+        ],
+    );
+
+    // Post two messages.
+    let timeline = data.join("timeline");
+    git(&timeline, &["commit", "--allow-empty", "-m", "one"]);
+    git(&timeline, &["commit", "--allow-empty", "-m", "two"]);
+
+    // Follow one user.
+    let bob = make_remote_remote(dir.path(), "bob", "bob's first post");
+    ok(
+        &data,
+        &config,
+        &["follow", &bob.to_string_lossy(), "--alias", "bob"],
+    );
+
+    let out = ok(&data, &config, &["info"]);
+    assert!(out.contains("path:"), "info was:\n{out}");
+    assert!(
+        out.contains(&timeline.to_string_lossy().to_string()),
+        "info was:\n{out}"
+    );
+    assert!(out.contains(pull_url), "info was:\n{out}");
+    assert!(
+        out.contains("git@example.com:alice.git"),
+        "info was:\n{out}"
+    );
+    assert!(out.contains("id:"), "info was:\n{out}");
+    // Two posts plus the follow commit.
+    assert!(out.contains("messages:   3"), "info was:\n{out}");
+    assert!(out.contains("follows:    1"), "info was:\n{out}");
+}
+
+#[test]
+fn info_requires_create() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["info"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
+}
+
+#[test]
 fn config_values_are_used_as_fallbacks() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

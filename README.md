@@ -95,6 +95,22 @@ timeline is up to date
 then runs `git submodule update --init --remote` to fetch the newest messages
 from every user you follow. Run it anytime you want to catch up.
 
+### ℹ️ Inspect your timeline
+
+```console
+$ tl info
+path:       /home/alice/.local/share/tl/timeline
+pull url:   https://example.com/alice/timeline.git
+push url:   git@example.com:alice/timeline.git
+id:         1267de09c2d2285216ba2ab9621b7bcbbe97924cff29d496ec6ec3e4271e8a9c
+name:       -
+messages:   12
+follows:    3
+```
+
+Shows everything about your local timeline: its location, pull and push URLs,
+your SHA3 user id, display name, message count, and how many users you follow.
+
 ### 📋 List your timeline
 
 ```console

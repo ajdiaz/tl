@@ -9,6 +9,7 @@
 //! * `tl create --pull-url <URL> --push-url <URL> [--name <NAME>]` — bootstrap
 //!   the local user timeline repository.
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
+//! * `tl info` — show details about the local timeline.
 //! * `tl list [--limit <N>] [--user-only] [--reverse] [--date-format <FMT>]` —
 //!   print the timeline, formatting post dates with `FMT` (strftime-style).
 //! * `tl post <MESSAGE> [--attach <FILE>]...` — publish a post, optionally
@@ -55,6 +56,8 @@ enum Command {
     Create(CreateArgs),
     /// Follow another user's timeline.
     Follow(FollowArgs),
+    /// Show details about the local timeline.
+    Info,
     /// List posts from your timeline and the users you follow.
     List(ListArgs),
     /// Publish a new post on your timeline.
@@ -146,6 +149,17 @@ fn run() -> Result<()> {
         }
         Command::Follow(args) => {
             commands::follow::run(&git, &paths, &mut config, &args.url, args.alias.as_deref())
+        }
+        Command::Info => {
+            let info = commands::info::run(&git, &paths, &config)?;
+            println!("path:       {}", info.path.display());
+            println!("pull url:   {}", info.pull_url.as_deref().unwrap_or("-"));
+            println!("push url:   {}", info.push_url.as_deref().unwrap_or("-"));
+            println!("id:         {}", info.id);
+            println!("name:       {}", info.name.as_deref().unwrap_or("-"));
+            println!("messages:   {}", info.messages);
+            println!("follows:    {}", info.follows);
+            Ok(())
         }
         Command::List(args) => {
             let posts = commands::list::run(

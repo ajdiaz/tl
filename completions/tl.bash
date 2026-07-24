@@ -4,7 +4,7 @@ _tl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    commands="create follow list post sync"
+    commands="create follow info list post sync"
     global_opts="--config --data --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
