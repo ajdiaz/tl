@@ -63,13 +63,14 @@ pub struct Post {
     pub commit: Commit,
 }
 
-/// Render the timeline.
+/// Render a repository's timeline.
 ///
 /// # Arguments
 ///
 /// * `git` — the git backend to operate on.
 /// * `paths` — resolved filesystem layout.
 /// * `config` — configuration used to resolve display names.
+/// * `repo` — the name of the repository to list.
 /// * `limit` — maximum number of posts to print (`None` means all).
 /// * `user_only` — when `true`, only the local user's posts are listed.
 /// * `reverse` — when `true`, print oldest posts first.
@@ -81,18 +82,23 @@ pub fn run(
     git: &dyn Git,
     paths: &Paths,
     config: &Config,
+    repo: &str,
     limit: Option<usize>,
     user_only: bool,
     reverse: bool,
 ) -> Result<Vec<Post>> {
-    if !paths.timeline.exists() {
+    let timeline = paths.timeline(repo);
+    if !timeline.exists() {
         bail!(
-            "no timeline found at `{}`; run `tl create` first",
-            paths.timeline.display()
+            "no timeline found for repository `{repo}` at `{}`; run `tl create` first",
+            timeline.display()
         );
     }
+    let repo_cfg = config
+        .repo(repo)
+        .with_context(|| format!("repository `{repo}` not found in the config"))?;
 
-    let mut posts = collect_posts(git, paths, config, user_only)?;
+    let mut posts = collect_posts(git, paths, repo_cfg, user_only, repo)?;
     posts.sort_by(|a, b| b.commit.date.cmp(&a.commit.date));
     if reverse {
         posts.reverse();
@@ -103,14 +109,15 @@ pub fn run(
     Ok(posts)
 }
 
-/// Collect all posts from the local timeline and followed users.
+/// Collect all posts from a repository's timeline and its followed users.
 ///
 /// # Arguments
 ///
 /// * `git` — the git backend.
 /// * `paths` — resolved filesystem layout.
-/// * `config` — configuration used to resolve display names.
+/// * `repo_cfg` — the active repository's configuration.
 /// * `user_only` — when `true`, skip followed timelines.
+/// * `repo` — the repository name (used as the local source label).
 ///
 /// # Returns
 ///
@@ -118,26 +125,26 @@ pub fn run(
 fn collect_posts(
     git: &dyn Git,
     paths: &Paths,
-    config: &Config,
+    repo_cfg: &crate::config::Repo,
     user_only: bool,
+    repo: &str,
 ) -> Result<Vec<Post>> {
     let mut posts = Vec::new();
-    let me = config.user.name.clone().unwrap_or_else(|| "me".to_string());
-    for commit in git.log(&paths.timeline)? {
+    for commit in git.log(&paths.timeline(repo))? {
         posts.push(Post {
-            source: me.clone(),
+            source: repo.to_string(),
             commit,
         });
     }
 
     if !user_only {
-        for dir in list_followed(&paths.follow)? {
+        for dir in list_followed(&paths.follow(repo))? {
             let id = dir
                 .file_name()
                 .and_then(|s| s.to_str())
                 .context("non-UTF-8 submodule folder name")?
                 .to_string();
-            let source = config.display_name(&id);
+            let source = repo_cfg.display_name(&id);
             for commit in git.log(&dir)? {
                 posts.push(Post {
                     source: source.clone(),
@@ -195,15 +202,16 @@ mod tests {
             Some(&dir.path().join("cfg").join("tl.toml")),
         )
         .expect("paths");
-        std::fs::create_dir_all(&paths.timeline).expect("mkdir");
-        std::fs::create_dir_all(&paths.follow).expect("mkdir");
+        std::fs::create_dir_all(paths.timeline("main")).expect("mkdir");
+        std::fs::create_dir_all(paths.follow("main")).expect("mkdir");
         let mut config = Config::default();
-        config.user.name = Some("alice".into());
+        config.add_repo("main", "p", "u").expect("add");
         for (i, url) in followed.iter().enumerate() {
             let id = crate::ids::user_id(url);
-            std::fs::create_dir_all(paths.follow.join(&id)).expect("mkdir");
-            config.add_following(&id, url);
-            config.set_alias(&id, &format!("user{i}"));
+            std::fs::create_dir_all(paths.follow("main").join(&id)).expect("mkdir");
+            let repo = config.repo_mut("main").expect("repo");
+            repo.add_following(&id, url);
+            repo.set_alias(&id, &format!("user{i}"));
         }
         (paths, config, dir)
     }
@@ -215,7 +223,7 @@ mod tests {
             MockGit::with_commits(vec![commit("01", "oldest-own"), commit("03", "newest-own")]);
         // MockGit returns the same commits for every repo, so the ordering test
         // is driven by the date sort alone.
-        let posts = run(&git, &paths, &config, None, false, false).expect("run");
+        let posts = run(&git, &paths, &config, "main", None, false, false).expect("run");
         assert!(posts[0].commit.date >= posts.last().unwrap().commit.date);
         assert!(posts.len() >= 4);
     }
@@ -224,8 +232,8 @@ mod tests {
     fn list_user_only_skips_followed() {
         let (paths, config, _dir) = setup(vec!["https://u1.git"]);
         let git = MockGit::with_commits(vec![commit("02", "mine")]);
-        let posts = run(&git, &paths, &config, None, true, false).expect("run");
-        assert!(posts.iter().all(|p| p.source == "alice"));
+        let posts = run(&git, &paths, &config, "main", None, true, false).expect("run");
+        assert!(posts.iter().all(|p| p.source == "main"));
     }
 
     #[test]
@@ -236,7 +244,7 @@ mod tests {
             commit("02", "b"),
             commit("03", "c"),
         ]);
-        let posts = run(&git, &paths, &config, Some(2), false, false).expect("run");
+        let posts = run(&git, &paths, &config, "main", Some(2), false, false).expect("run");
         assert_eq!(posts.len(), 2);
     }
 
@@ -244,7 +252,7 @@ mod tests {
     fn list_reverse_flips_order() {
         let (paths, config, _dir) = setup(vec![]);
         let git = MockGit::with_commits(vec![commit("01", "a"), commit("03", "c")]);
-        let posts = run(&git, &paths, &config, None, false, true).expect("run");
+        let posts = run(&git, &paths, &config, "main", None, false, true).expect("run");
         assert_eq!(posts[0].commit.date, "2026-01-01T10:00:00+00:00");
         assert_eq!(posts[1].commit.date, "2026-01-03T10:00:00+00:00");
     }
@@ -253,9 +261,9 @@ mod tests {
     fn list_uses_aliases_for_sources() {
         let (paths, config, _dir) = setup(vec!["https://u1.git"]);
         let git = MockGit::with_commits(vec![commit("02", "hi")]);
-        let posts = run(&git, &paths, &config, None, false, false).expect("run");
+        let posts = run(&git, &paths, &config, "main", None, false, false).expect("run");
         assert!(posts.iter().any(|p| p.source == "user0"));
-        assert!(posts.iter().any(|p| p.source == "alice"));
+        assert!(posts.iter().any(|p| p.source == "main"));
     }
 
     #[test]
@@ -267,8 +275,25 @@ mod tests {
         )
         .expect("paths");
         let git = MockGit::new();
-        let err = run(&git, &paths, &Config::default(), None, false, false).unwrap_err();
+        let mut config = Config::default();
+        config.add_repo("main", "p", "u").expect("add");
+        let err = run(&git, &paths, &config, "main", None, false, false).unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
+    }
+
+    #[test]
+    fn list_requires_repo_in_config() {
+        let dir = tempdir().expect("tempdir");
+        let paths = Paths::resolve(
+            Some(&dir.path().join("data")),
+            Some(&dir.path().join("cfg").join("tl.toml")),
+        )
+        .expect("paths");
+        std::fs::create_dir_all(paths.timeline("main")).expect("mkdir");
+        let git = MockGit::new();
+        let config = Config::default();
+        let err = run(&git, &paths, &config, "main", None, false, false).unwrap_err();
+        assert!(err.to_string().contains("not found in the config"));
     }
 
     #[test]

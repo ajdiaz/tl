@@ -38,6 +38,11 @@ fn ok(data: &Path, config: &Path, args: &[&str]) -> String {
     s
 }
 
+/// The timeline directory of the default repository inside `data`.
+fn default_timeline(data: &Path) -> PathBuf {
+    data.join("repos").join("default").join("timeline")
+}
+
 /// Run a git command in a directory.
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -83,15 +88,16 @@ fn full_lifecycle_create_follow_list() {
             "https://example.com/alice/timeline.git",
             "--push-url",
             "git@example.com:alice/timeline.git",
-            "--name",
-            "alice",
         ],
     );
-    assert!(out.contains("timeline created"));
+    assert!(
+        out.contains("timeline `default` created"),
+        "create was:\n{out}"
+    );
 
     // create configures a repository-local identity, so commits work without a
     // global git config. Post to the local timeline by committing directly.
-    let timeline = data.join("timeline");
+    let timeline = default_timeline(&data);
     git(&timeline, &["commit", "--allow-empty", "-m", "hello world"]);
 
     // Create a remote timeline and follow it.
@@ -135,19 +141,35 @@ fn follow_requires_create() {
 }
 
 #[test]
-fn create_twice_fails() {
+fn create_twice_same_name_fails() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");
     let config = dir.path().join("config").join("tl.toml");
     ok(
         &data,
         &config,
-        &["create", "--pull-url", "p", "--push-url", "q"],
+        &[
+            "create",
+            "--repo",
+            "work",
+            "--pull-url",
+            "p",
+            "--push-url",
+            "q",
+        ],
     );
     let out = tl(
         &data,
         &config,
-        &["create", "--pull-url", "p", "--push-url", "q"],
+        &[
+            "create",
+            "--repo",
+            "work",
+            "--pull-url",
+            "p",
+            "--push-url",
+            "q",
+        ],
     );
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("already exists"));
@@ -176,7 +198,7 @@ fn sync_updates_timeline_and_submodules() {
     );
 
     // Post locally by committing directly (identity comes from create).
-    let timeline = data.join("timeline");
+    let timeline = default_timeline(&data);
     git(&timeline, &["commit", "--allow-empty", "-m", "local post"]);
 
     // Follow bob's remote.
@@ -223,7 +245,7 @@ fn post_commits_message_and_attachments() {
         &config,
         &["create", "--pull-url", "p", "--push-url", "q"],
     );
-    let timeline = data.join("timeline");
+    let timeline = default_timeline(&data);
     // The repository-local identity is derived from the user id.
     let user_id = tl::ids::user_id("p");
     assert_eq!(git(&timeline, &["config", "user.name"]).trim(), user_id);
@@ -285,7 +307,7 @@ fn list_date_format_cli_overrides_config() {
         &config,
         &["create", "--pull-url", "p", "--push-url", "q"],
     );
-    let timeline = data.join("timeline");
+    let timeline = default_timeline(&data);
     git(&timeline, &["commit", "--allow-empty", "-m", "dated post"]);
 
     // Without --date-format, the config value is used.
@@ -368,7 +390,7 @@ fn info_shows_timeline_details() {
     );
 
     // Post two messages.
-    let timeline = data.join("timeline");
+    let timeline = default_timeline(&data);
     git(&timeline, &["commit", "--allow-empty", "-m", "one"]);
     git(&timeline, &["commit", "--allow-empty", "-m", "two"]);
 
@@ -381,6 +403,7 @@ fn info_shows_timeline_details() {
     );
 
     let out = ok(&data, &config, &["info"]);
+    assert!(out.contains("repo:"), "info was:\n{out}");
     assert!(out.contains("path:"), "info was:\n{out}");
     assert!(
         out.contains(&timeline.to_string_lossy().to_string()),
@@ -408,21 +431,97 @@ fn info_requires_create() {
 }
 
 #[test]
-fn config_values_are_used_as_fallbacks() {
+fn multiple_repos_and_repo_flag() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");
     let config = dir.path().join("config").join("tl.toml");
 
-    // Write a config that already has the URLs.
-    let cfg_dir = config.parent().unwrap();
-    std::fs::create_dir_all(cfg_dir).expect("mkdir");
-    std::fs::write(
+    // Create two named repositories.
+    ok(
+        &data,
         &config,
-        "[user]\npull_url = \"https://cfg.example.com/pull.git\"\npush_url = \"git@cfg.example.com:push.git\"\n",
-    )
-    .expect("write");
+        &[
+            "create",
+            "--repo",
+            "main",
+            "--pull-url",
+            "https://main.git",
+            "--push-url",
+            "u",
+        ],
+    );
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--repo",
+            "work",
+            "--pull-url",
+            "https://work.git",
+            "--push-url",
+            "u",
+        ],
+    );
 
-    // create without CLI URLs uses the config values.
-    let out = ok(&data, &config, &["create"]);
-    assert!(out.contains("timeline created"));
+    // Post to the default repo (the first created, "main").
+    let main_timeline = data.join("repos").join("main").join("timeline");
+    git(
+        &main_timeline,
+        &["commit", "--allow-empty", "-m", "main post"],
+    );
+    let list = ok(&data, &config, &["list"]);
+    assert!(list.contains("main post"), "list was:\n{list}");
+
+    // Post to the "work" repo via --repo and confirm isolation.
+    let work_timeline = data.join("repos").join("work").join("timeline");
+    git(
+        &work_timeline,
+        &["commit", "--allow-empty", "-m", "work post"],
+    );
+    let work_list = ok(&data, &config, &["list", "--repo", "work"]);
+    assert!(
+        work_list.contains("work post"),
+        "work list was:\n{work_list}"
+    );
+    assert!(
+        !work_list.contains("main post"),
+        "work list leaked:\n{work_list}"
+    );
+
+    // info on the work repo reports its own pull URL.
+    let info = ok(&data, &config, &["info", "--repo", "work"]);
+    assert!(info.contains("https://work.git"), "info was:\n{info}");
+}
+
+#[test]
+fn create_requires_urls() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["create"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--pull-url is required"));
+}
+
+#[test]
+fn unknown_repo_flag_fails() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--repo",
+            "main",
+            "--pull-url",
+            "p",
+            "--push-url",
+            "q",
+        ],
+    );
+    let out = tl(&data, &config, &["list", "--repo", "nope"]);
+    assert!(!out.status.success());
 }

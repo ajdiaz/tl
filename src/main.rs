@@ -6,10 +6,10 @@
 //!
 //! # Commands
 //!
-//! * `tl create --pull-url <URL> --push-url <URL> [--name <NAME>]` — bootstrap
-//!   the local user timeline repository.
+//! * `tl create [--repo <NAME>] --pull-url <URL> --push-url <URL>` — bootstrap
+//!   a user timeline repository (the first one created becomes the default).
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
-//! * `tl info` — show details about the local timeline.
+//! * `tl info` — show details about a repository's timeline.
 //! * `tl list [--limit <N>] [--user-only] [--reverse] [--date-format <FMT>]` —
 //!   print the timeline, formatting post dates with `FMT` (strftime-style).
 //! * `tl post <MESSAGE> [--attach <FILE>]...` — publish a post, optionally
@@ -20,6 +20,8 @@
 //!
 //! * `--config <PATH>` — override the configuration file path.
 //! * `--data <PATH>` — override the data root directory.
+//! * `--repo <NAME>` — the repository to operate on (defaults to the first
+//!   created).
 //!
 //! See the crate-level documentation in `src/lib.rs` for the full reference.
 
@@ -42,9 +44,13 @@ struct Cli {
     #[arg(long, global = true)]
     config: Option<PathBuf>,
 
-    /// Override the data root directory (where the timeline lives).
+    /// Override the data root directory (where the timelines live).
     #[arg(long, global = true)]
     data: Option<PathBuf>,
+
+    /// Name of the repository to use (defaults to the first created).
+    #[arg(long, global = true)]
+    repo: Option<String>,
 
     #[command(subcommand)]
     command: Command,
@@ -75,9 +81,6 @@ struct CreateArgs {
     /// URL used to push the timeline.
     #[arg(long)]
     push_url: Option<String>,
-    /// Optional display name for the local user.
-    #[arg(long)]
-    name: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -134,38 +137,45 @@ fn run() -> Result<()> {
 
     match cli.command {
         Command::Create(args) => {
-            let pull_url =
-                resolve_url(args.pull_url, config.user.pull_url.as_deref(), "--pull-url")?;
-            let push_url =
-                resolve_url(args.push_url, config.user.push_url.as_deref(), "--push-url")?;
-            commands::create::run(
+            let repo = cli.repo.as_deref().unwrap_or(DEFAULT_REPO);
+            let pull_url = args
+                .pull_url
+                .ok_or_else(|| anyhow::anyhow!("--pull-url is required"))?;
+            let push_url = args
+                .push_url
+                .ok_or_else(|| anyhow::anyhow!("--push-url is required"))?;
+            commands::create::run(&git, &paths, &mut config, repo, &pull_url, &push_url)
+        }
+        Command::Follow(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::follow::run(
                 &git,
                 &paths,
                 &mut config,
-                &pull_url,
-                &push_url,
-                args.name.as_deref(),
+                &repo,
+                &args.url,
+                args.alias.as_deref(),
             )
         }
-        Command::Follow(args) => {
-            commands::follow::run(&git, &paths, &mut config, &args.url, args.alias.as_deref())
-        }
         Command::Info => {
-            let info = commands::info::run(&git, &paths, &config)?;
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            let info = commands::info::run(&git, &paths, &config, &repo)?;
+            println!("repo:       {}", info.repo);
             println!("path:       {}", info.path.display());
             println!("pull url:   {}", info.pull_url.as_deref().unwrap_or("-"));
             println!("push url:   {}", info.push_url.as_deref().unwrap_or("-"));
             println!("id:         {}", info.id);
-            println!("name:       {}", info.name.as_deref().unwrap_or("-"));
             println!("messages:   {}", info.messages);
             println!("follows:    {}", info.follows);
             Ok(())
         }
         Command::List(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             let posts = commands::list::run(
                 &git,
                 &paths,
                 &config,
+                &repo,
                 args.limit,
                 args.user_only,
                 args.reverse,
@@ -182,30 +192,38 @@ fn run() -> Result<()> {
             }
             Ok(())
         }
-        Command::Post(args) => commands::post::run(&git, &paths, &args.message, &args.attach),
-        Command::Sync => commands::sync::run(&git, &paths, &config),
+        Command::Post(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::post::run(&git, &paths, &repo, &args.message, &args.attach)
+        }
+        Command::Sync => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::sync::run(&git, &paths, &config, &repo)
+        }
     }
 }
 
-/// Resolve a URL from the CLI argument or, as a fallback, from the config file.
-///
-/// Fails when neither source provides a value.
+/// The repository name used by `create` when none is given.
+const DEFAULT_REPO: &str = "default";
+
+/// Resolve the active repository name: the `--repo` flag, or the default
+/// repository (the first one created) when the flag is absent.
 ///
 /// # Arguments
 ///
 /// * `cli` — the value given on the command line, if any.
-/// * `config` — the value stored in the configuration file, if any.
-/// * `flag` — the flag name used in the error message.
+/// * `config` — the configuration holding the repositories.
 ///
 /// # Returns
 ///
-/// The resolved URL string.
-fn resolve_url(cli: Option<String>, config: Option<&str>, flag: &str) -> Result<String> {
+/// The name of the repository to use, or an error when none can be determined.
+fn resolve_active_repo(cli: Option<&str>, config: &Config) -> Result<String> {
     match cli {
-        Some(url) => Ok(url),
-        None => config.map(str::to_string).ok_or_else(|| {
-            anyhow::anyhow!("{flag} is required (set it or add it to the config file)")
-        }),
+        Some(name) => Ok(name.to_string()),
+        None => config
+            .default_repo()
+            .map(str::to_string)
+            .ok_or_else(|| anyhow::anyhow!("no repository found; run `tl create` first")),
     }
 }
 
@@ -214,21 +232,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolve_url_prefers_cli() {
-        assert_eq!(
-            resolve_url(Some("cli".into()), Some("cfg"), "--pull-url").unwrap(),
-            "cli"
-        );
+    fn resolve_active_repo_prefers_cli() {
+        let config = Config::default();
+        assert_eq!(resolve_active_repo(Some("work"), &config).unwrap(), "work");
     }
 
     #[test]
-    fn resolve_url_falls_back_to_config() {
-        assert_eq!(resolve_url(None, Some("cfg"), "--pull-url").unwrap(), "cfg");
+    fn resolve_active_repo_falls_back_to_default() {
+        let mut config = Config::default();
+        config.add_repo("main", "p", "u").expect("add");
+        assert_eq!(resolve_active_repo(None, &config).unwrap(), "main");
     }
 
     #[test]
-    fn resolve_url_errors_without_source() {
-        let err = resolve_url(None, None, "--push-url").unwrap_err();
-        assert!(err.to_string().contains("--push-url is required"));
+    fn resolve_active_repo_errors_without_repo() {
+        let config = Config::default();
+        let err = resolve_active_repo(None, &config).unwrap_err();
+        assert!(err.to_string().contains("run `tl create`"));
     }
 }

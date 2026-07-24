@@ -3,7 +3,7 @@
 tl \- a social network built on top of git
 .SH SYNOPSIS
 .B tl
-[\fI--config\fR \fIPATH\fR] [\fI--data\fR \fIPATH\fR]
+[\fI--config\fR \fIPATH\fR] [\fI--data\fR \fIPATH\fR] [\fI--repo\fR \fINAME\fR]
 .I COMMAND
 [\fIOPTIONS\fR]
 .SH DESCRIPTION
@@ -13,23 +13,28 @@ Every post is a commit: the commit message is the post content, and any
 attached document or image becomes the commit content. Following another user
 creates a git submodule under the
 .B FOLLOW/
-folder of your own timeline repository.
+folder of the active timeline repository.
+.PP
+A single user may maintain several repositories, each named with a
+human-friendly alias for its SHA3 user id. All commands operate on one
+repository, selected with the
+.B --repo
+flag or defaulting to the first repository created.
 .PP
 Users are identified by the SHA3-256 hex digest of their repository pull URL.
 Aliases defined in the configuration file are used for display only and are
 never added to the timeline repository.
 .SH COMMANDS
 .SS create
-Create the local user timeline repository.
+Create a user timeline repository. The repository is named with
+.B --repo
+(default: default); the first one created becomes the default.
 .TP
 .BI "\-\-pull\-url " URL
-URL used to pull (read) the timeline. Required unless present in the config file.
+URL used to pull (read) the timeline. Required.
 .TP
 .BI "\-\-push\-url " URL
-URL used to push (write) the timeline. Required unless present in the config file.
-.TP
-.BI "\-\-name " NAME
-Optional display name for the local user.
+URL used to push (write) the timeline. Required.
 .PP
 Sets a repository-local git identity
 .RB ( user.name ", " user.email )
@@ -45,11 +50,12 @@ Pull URL of the timeline to follow.
 .BI "\-\-alias " NAME
 Optional local alias for the followed user, stored in the config file only.
 .SS info
-Show details about the local timeline: its location on disk, the pull and push
-URLs, the SHA3 user id, the configured display name, the number of messages,
-and the number of followed users.
+Show details about the active repository's timeline: its name and location on
+disk, the pull and push URLs, the SHA3 user id, the number of messages, and the
+number of followed users.
 .SS list
-List posts from your timeline and the users you follow, newest first.
+List posts from the active repository's timeline and the users it follows,
+newest first.
 .TP
 .BI "\-\-limit " N
 Show at most N posts.
@@ -67,8 +73,8 @@ value from the configuration file. Defaults to
 .B %Y-%m-%d %H:%M:%S
 (YYYY-mm-dd HH:MM:ss).
 .SS post
-Publish a new post on your timeline by creating a commit whose subject is the
-message.
+Publish a new post on the active repository's timeline by creating a commit
+whose subject is the message.
 .TP
 .I MESSAGE
 The post content (the commit message). Required.
@@ -78,8 +84,8 @@ Copy a file into the post and commit it together with the message. May be
 repeated. Files are stored under
 .BR ATTACH/<post>/ .
 .SS sync
-Update the local timeline with new messages. First pulls new commits from your
-own pull URL, then runs
+Update the active repository's timeline with new messages. First pulls new
+commits from the repository's pull URL, then runs
 .BR "git submodule update --init --remote"
 to fetch the newest posts from every followed user. The pull step is skipped
 when the pull URL has no commits yet.
@@ -89,7 +95,10 @@ when the pull URL has no commits yet.
 Override the configuration file path.
 .TP
 .BI "\-\-data " PATH
-Override the data root directory where the timeline lives.
+Override the data root directory where the repositories live.
+.TP
+.BI "\-\-repo " NAME
+Repository to operate on. Defaults to the first repository created.
 .TP
 .B \-\-help
 Print help information.
@@ -98,15 +107,15 @@ Print help information.
 Print version information.
 .SH FILES
 .TP
-.I $XDG_DATA_HOME/tl/timeline
-The user timeline git repository. Inside it, the
+.I $XDG_DATA_HOME/tl/repos/<name>/timeline
+The git repository for a named repository. Inside it, the
 .B FOLLOW/
 folder holds submodules of followed users and the
 .B ATTACH/
 folder holds files attached to posts.
 .TP
 .I $XDG_CONFIG_HOME/tl/tl.toml
-The configuration file: user profile, followed users, and aliases.
+The configuration file: repositories, followed users, and aliases.
 .SH CONFIGURATION
 The configuration file is TOML. See
 .B config/tl.toml.sample

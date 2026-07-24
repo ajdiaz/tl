@@ -6,10 +6,11 @@
 //! commit content. Following another user creates a git submodule under the
 //! `FOLLOW/` folder of your own timeline repository.
 //!
-//! Timelines are identified by the SHA3-256 digest of their repository URL.
-//! Folders on disk and display names are derived from that digest, while the
-//! user can define human-friendly aliases in the configuration file (aliases are
-//! never stored in the timeline repository itself).
+//! A single user may maintain several repositories. Each repository has a name
+//! — a human-friendly alias for the SHA3 user id — and its own pull and push
+//! URLs, followed users, and aliases. All commands operate on one repository,
+//! selected with the `--repo <NAME>` flag (defaulting to the first repository
+//! created).
 //!
 //! This crate provides both the `tl` binary (see [`commands`]) and a small
 //! library surface you can embed in other tools.
@@ -19,21 +20,19 @@
 //! ### `create`
 //!
 //! Creates a local timeline repository for the user. Both a pull (read) and a
-//! push (write) URL are required, either from the command line or from the
-//! configuration file.
+//! push (write) URL are required on the command line. The repository is named
+//! with the `--repo` flag (defaulting to `default`); the first repository
+//! created becomes the default.
 //!
 //! ```text
-//! tl create --pull-url https://git.example.com/u/alice.git \
+//! tl create --repo main --pull-url https://git.example.com/u/alice.git \
 //!            --push-url  git@example.com:alice/timeline.git
 //! ```
 //!
 //! Options:
 //!
-//! * `--pull-url <URL>` — URL used to pull (read) the timeline. If omitted, the
-//!   value from the configuration file is used.
-//! * `--push-url <URL>` — URL used to push (write) the timeline. If omitted, the
-//!   value from the configuration file is used.
-//! * `--name <NAME>` — optional display name stored in the configuration file.
+//! * `--pull-url <URL>` — URL used to pull (read) the timeline (required).
+//! * `--push-url <URL>` — URL used to push (write) the timeline (required).
 //!
 //! `create` also sets a repository-local git identity (`user.name` and
 //! `user.email`) derived from the user id — the SHA3 digest of the pull URL —
@@ -42,8 +41,8 @@
 //! ### `follow`
 //!
 //! Follows another user's timeline by adding their repository as a submodule
-//! under `FOLLOW/<sha3-of-url>` inside your own timeline, and records the
-//! follow as a commit in the timeline.
+//! under `FOLLOW/<sha3-of-url>` inside the active repository's timeline, and
+//! records the follow as a commit in the timeline.
 //!
 //! ```text
 //! tl follow https://git.example.com/u/bob.git --alias bob
@@ -57,9 +56,9 @@
 //!
 //! ### `info`
 //!
-//! Shows details about the local timeline: its location on disk, the pull and
-//! push URLs, the SHA3 user id, the configured display name, the number of
-//! messages in the timeline, and the number of followed users.
+//! Shows details about the active repository's timeline: its name and location
+//! on disk, the pull and push URLs, the SHA3 user id, the number of messages in
+//! the timeline, and the number of followed users.
 //!
 //! ```text
 //! tl info
@@ -69,8 +68,9 @@
 //!
 //! ### `list`
 //!
-//! Lists posts from your own timeline and, unless `--user-only` is given, from
-//! every timeline you follow. Posts are sorted newest-first by default.
+//! Lists posts from the active repository's timeline and, unless `--user-only`
+//! is given, from every timeline it follows. Posts are sorted newest-first by
+//! default.
 //!
 //! ```text
 //! tl list --limit 20
@@ -88,10 +88,10 @@
 //!
 //! ### `post`
 //!
-//! Publishes a new post on your local timeline by creating a commit whose
-//! subject is the message. Files given with `--attach` are copied into a
-//! dedicated `ATTACH/<post>/` folder inside the timeline and committed in the
-//! same commit as the message, becoming the "content" of the post.
+//! Publishes a new post on the active repository's timeline by creating a
+//! commit whose subject is the message. Files given with `--attach` are copied
+//! into a dedicated `ATTACH/<post>/` folder inside the timeline and committed
+//! in the same commit as the message, becoming the "content" of the post.
 //!
 //! ```text
 //! tl post "hello world" --attach photo.jpg --attach notes.txt
@@ -104,10 +104,10 @@
 //!
 //! ### `sync`
 //!
-//! Updates your local timeline with new messages. First it pulls new commits
-//! from your own pull URL (so posts published elsewhere are mirrored locally),
-//! then it runs `git submodule update --init --remote` to fetch the newest
-//! commits from every timeline you follow.
+//! Updates the active repository's timeline with new messages. First it pulls
+//! new commits from the repository's pull URL (so posts published elsewhere are
+//! mirrored locally), then it runs `git submodule update --init --remote` to
+//! fetch the newest commits from every timeline it follows.
 //!
 //! ```text
 //! tl sync
@@ -119,8 +119,9 @@
 //! ### Global options
 //!
 //! * `--config <PATH>` — override the path to the configuration file.
-//! * `--data <PATH>` — override the directory that holds the timeline
-//!   repository.
+//! * `--data <PATH>` — override the directory that holds the repositories.
+//! * `--repo <NAME>` — the repository to operate on; defaults to the first
+//!   created.
 //!
 //! ## Configuration
 //!
@@ -132,15 +133,18 @@
 //!
 //! ```text
 //! $XDG_DATA_HOME/tl/
-//! └── timeline/            # your user timeline (a git repository)
-//!     ├── FOLLOW/          # submodules of the users you follow
-//!     │   └── <sha3-url>/  # one folder per followed user
-//!     └── ATTACH/<post>/   # files attached to a post
+//! └── repos/
+//!     └── <name>/              # one folder per repository
+//!         └── timeline/        # the repository timeline (a git repository)
+//!             ├── FOLLOW/      # submodules of the users you follow
+//!             │   └── <sha3-url>/  # one folder per followed user
+//!             └── ATTACH/<post>/   # files attached to a post
 //! ```
 //!
 //! ## Format
 //!
 //! * User identity: SHA3-256 hex digest of the repository pull URL (64 chars).
+//! * Repository names are human-friendly aliases for the user id.
 //! * Git log format for posts: `%H\x1f%an\x1f%aI\x1f%s` (commit, author, ISO
 //!   8601 date, subject).
 //!

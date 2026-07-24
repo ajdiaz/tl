@@ -5,7 +5,7 @@ _tl() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     commands="create follow info list post sync"
-    global_opts="--config --data --help --version"
+    global_opts="--config --data --repo --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands} ${global_opts}" -- "${cur}") )
@@ -13,7 +13,7 @@ _tl() {
     fi
 
     case "${prev}" in
-        --config|--data)
+        --config|--data|--repo)
             COMPREPLY=( $(compgen -f -- "${cur}") )
             return 0
             ;;
@@ -23,7 +23,7 @@ _tl() {
         create)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--pull-url --push-url --name --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--pull-url --push-url --help" -- "${cur}") )
                     return 0
                     ;;
             esac

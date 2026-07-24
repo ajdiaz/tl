@@ -3,30 +3,28 @@
 //! The configuration file is a TOML document stored at
 //! `$XDG_CONFIG_HOME/tl/tl.toml`. It holds:
 //!
-//! * the local user's pull and push URLs,
-//! * a human-friendly display name,
-//! * a map of followed users (sha3 id → pull URL),
-//! * a map of aliases (sha3 id → alias) for display purposes, and
+//! * a map of user repositories (`[repo.<name>]`), each with its own pull and
+//!   push URLs, followed users and aliases,
+//! * the name of the default repository (the first one created), and
 //! * options for the `list` command (e.g. the date format).
 //!
-//! Aliases are **never** stored inside the timeline repository; they only live
-//! in this configuration file.
+//! Every repository is identified by its name, which acts as a human-friendly
+//! alias for the SHA3 user id. Aliases are **never** stored inside the timeline
+//! repository; they only live in this configuration file.
 //!
 //! # Example
 //!
 //! ```toml
-//! [user]
-//! name = "alice"
+//! default_repo = "main"
+//!
+//! [repo.main]
 //! pull_url = "https://example.com/alice/timeline.git"
 //! push_url = "git@example.com:alice/timeline.git"
 //!
-//! [list]
-//! date_format = "%Y-%m-%d %H:%M:%S"
-//!
-//! [following]
+//! [repo.main.following]
 //! "3f4a..." = "https://example.com/bob/timeline.git"
 //!
-//! [aliases]
+//! [repo.main.aliases]
 //! "3f4a..." = "bob"
 //! ```
 
@@ -34,32 +32,86 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// The local user profile.
+/// A single user timeline repository.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct User {
-    /// Human-friendly display name.
-    pub name: Option<String>,
-    /// URL used to pull the user timeline.
-    pub pull_url: Option<String>,
-    /// URL used to push the user timeline.
-    pub push_url: Option<String>,
-}
-
-/// The full configuration file contents.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Config {
-    /// The local user profile.
-    #[serde(default)]
-    pub user: User,
+pub struct Repo {
+    /// URL used to pull the timeline.
+    pub pull_url: String,
+    /// URL used to push the timeline.
+    pub push_url: String,
     /// Followed users: sha3 user id → repository pull URL.
     #[serde(default)]
     pub following: BTreeMap<String, String>,
     /// Display aliases: sha3 user id → alias.
     #[serde(default)]
     pub aliases: BTreeMap<String, String>,
+}
+
+impl Repo {
+    /// Register (or update) a followed user.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` — the sha3 user id of the followed timeline.
+    /// * `url` — the repository pull URL of the followed timeline.
+    pub fn add_following(&mut self, id: &str, url: &str) {
+        self.following.insert(id.to_string(), url.to_string());
+    }
+
+    /// Set a display alias for a user id.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` — the sha3 user id.
+    /// * `alias` — the display alias.
+    pub fn set_alias(&mut self, id: &str, alias: &str) {
+        self.aliases.insert(id.to_string(), alias.to_string());
+    }
+
+    /// Look up the display name for a user id.
+    ///
+    /// Returns the alias when present, otherwise the short form of the id.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` — the sha3 user id.
+    ///
+    /// # Returns
+    ///
+    /// The display name for the user id.
+    pub fn display_name(&self, id: &str) -> String {
+        self.aliases
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| crate::ids::short_id(id))
+    }
+
+    /// Look up the pull URL for a followed user id.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` — the sha3 user id.
+    ///
+    /// # Returns
+    ///
+    /// `Some(url)` when the user is followed, `None` otherwise.
+    pub fn followed_url(&self, id: &str) -> Option<&str> {
+        self.following.get(id).map(String::as_str)
+    }
+}
+
+/// The full configuration file contents.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Config {
+    /// Name of the default repository (the first one created).
+    #[serde(default)]
+    pub default_repo: String,
+    /// All user repositories, keyed by name.
+    #[serde(default)]
+    pub repos: BTreeMap<String, Repo>,
     /// Options for the `list` command.
     #[serde(default)]
     pub list: List,
@@ -118,55 +170,73 @@ impl Config {
             .with_context(|| format!("cannot write config file `{}`", path.display()))
     }
 
-    /// Register (or update) a followed user.
+    /// Register a new repository, making it the default when none exists yet.
     ///
     /// # Arguments
     ///
-    /// * `id` — the sha3 user id of the followed timeline.
-    /// * `url` — the repository pull URL of the followed timeline.
-    pub fn add_following(&mut self, id: &str, url: &str) {
-        self.following.insert(id.to_string(), url.to_string());
-    }
-
-    /// Set a display alias for a user id.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` — the sha3 user id.
-    /// * `alias` — the display alias.
-    pub fn set_alias(&mut self, id: &str, alias: &str) {
-        self.aliases.insert(id.to_string(), alias.to_string());
-    }
-
-    /// Look up the display name for a user id.
-    ///
-    /// Returns the alias when present, otherwise the short form of the id.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` — the sha3 user id.
+    /// * `name` — the repository name (alias for the user id).
+    /// * `pull_url` — URL used to pull the timeline.
+    /// * `push_url` — URL used to push the timeline.
     ///
     /// # Returns
     ///
-    /// The display name for the user id.
-    pub fn display_name(&self, id: &str) -> String {
-        self.aliases
-            .get(id)
-            .cloned()
-            .unwrap_or_else(|| crate::ids::short_id(id))
+    /// `Ok(())` when the repository was added, or an error if the name is
+    /// already in use.
+    pub fn add_repo(&mut self, name: &str, pull_url: &str, push_url: &str) -> Result<()> {
+        if self.repos.contains_key(name) {
+            bail!("repository `{name}` already exists in the config");
+        }
+        self.repos.insert(
+            name.to_string(),
+            Repo {
+                pull_url: pull_url.to_string(),
+                push_url: push_url.to_string(),
+                ..Repo::default()
+            },
+        );
+        if self.default_repo.is_empty() {
+            self.default_repo = name.to_string();
+        }
+        Ok(())
     }
 
-    /// Look up the pull URL for a followed user id.
+    /// Look up a repository by name.
     ///
     /// # Arguments
     ///
-    /// * `id` — the sha3 user id.
+    /// * `name` — the repository name.
     ///
     /// # Returns
     ///
-    /// `Some(url)` when the user is followed, `None` otherwise.
-    pub fn followed_url(&self, id: &str) -> Option<&str> {
-        self.following.get(id).map(String::as_str)
+    /// `Some(&Repo)` when the repository exists, `None` otherwise.
+    pub fn repo(&self, name: &str) -> Option<&Repo> {
+        self.repos.get(name)
+    }
+
+    /// Mutably look up a repository by name.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` — the repository name.
+    ///
+    /// # Returns
+    ///
+    /// `Some(&mut Repo)` when the repository exists, `None` otherwise.
+    pub fn repo_mut(&mut self, name: &str) -> Option<&mut Repo> {
+        self.repos.get_mut(name)
+    }
+
+    /// The name of the default repository, when one exists.
+    ///
+    /// # Returns
+    ///
+    /// `Some(name)` when a default has been set, `None` otherwise.
+    pub fn default_repo(&self) -> Option<&str> {
+        if self.default_repo.is_empty() {
+            None
+        } else {
+            Some(self.default_repo.as_str())
+        }
     }
 
     /// The `strftime` date format configured for the `list` command.
@@ -187,9 +257,8 @@ mod tests {
     #[test]
     fn load_missing_file_is_empty_config() {
         let cfg = Config::load(Path::new("/nonexistent/tl.toml")).expect("load");
-        assert!(cfg.user.name.is_none());
-        assert!(cfg.following.is_empty());
-        assert!(cfg.aliases.is_empty());
+        assert!(cfg.repos.is_empty());
+        assert!(cfg.default_repo().is_none());
     }
 
     #[test]
@@ -198,28 +267,53 @@ mod tests {
         let path = dir.path().join("nested").join("tl.toml");
 
         let mut cfg = Config::default();
-        cfg.user.name = Some("alice".into());
-        cfg.user.pull_url = Some("https://example.com/alice.git".into());
-        cfg.user.push_url = Some("git@example.com:alice.git".into());
-        cfg.add_following("abc", "https://example.com/bob.git");
-        cfg.set_alias("abc", "bob");
+        cfg.add_repo(
+            "main",
+            "https://example.com/alice.git",
+            "git@example.com:alice.git",
+        )
+        .expect("add");
+        let repo = cfg.repo_mut("main").expect("repo");
+        repo.add_following("abc", "https://example.com/bob.git");
+        repo.set_alias("abc", "bob");
 
         cfg.save(&path).expect("save");
 
         let loaded = Config::load(&path).expect("load");
-        assert_eq!(loaded.user.name.as_deref(), Some("alice"));
+        assert_eq!(loaded.default_repo(), Some("main"));
         assert_eq!(
-            loaded.followed_url("abc"),
+            loaded.repo("main").and_then(|r| r.followed_url("abc")),
             Some("https://example.com/bob.git")
         );
-        assert_eq!(loaded.display_name("abc"), "bob");
+        assert_eq!(
+            loaded.repo("main").map(|r| r.display_name("abc")),
+            Some("bob".into())
+        );
     }
 
     #[test]
     fn display_name_falls_back_to_short_id() {
         let cfg = Config::default();
         let id = crate::ids::user_id("https://example.com/x.git");
-        assert_eq!(cfg.display_name(&id), crate::ids::short_id(&id));
+        assert_eq!(cfg.repo("nope").map(|r| r.display_name(&id)), None);
+        let repo = Repo::default();
+        assert_eq!(repo.display_name(&id), crate::ids::short_id(&id));
+    }
+
+    #[test]
+    fn add_repo_sets_default_on_first() {
+        let mut cfg = Config::default();
+        cfg.add_repo("a", "pa", "ua").expect("add");
+        cfg.add_repo("b", "pb", "ub").expect("add");
+        assert_eq!(cfg.default_repo(), Some("a"));
+    }
+
+    #[test]
+    fn add_repo_rejects_duplicate() {
+        let mut cfg = Config::default();
+        cfg.add_repo("a", "pa", "ua").expect("add");
+        let err = cfg.add_repo("a", "pb", "ub").unwrap_err();
+        assert!(err.to_string().contains("already exists"));
     }
 
     #[test]
@@ -247,15 +341,20 @@ mod tests {
         let cfg = Config::load(&sample_path).expect("sample file must parse as valid Config");
 
         // Every top-level table documented in the sample.
-        for section in ["[user]", "[list]", "[following]", "[aliases]"] {
+        for section in [
+            "[repo.",
+            "[list]",
+            "[repo.<name>.following]",
+            "[repo.<name>.aliases]",
+        ] {
             assert!(
                 sample_raw.contains(section),
-                "sample file must document the `{section}` table"
+                "sample file must document `{section}`"
             );
         }
 
-        // Every parameter of the [user] and [list] tables documented in the sample.
-        for key in ["name", "pull_url", "push_url", "date_format"] {
+        // Every parameter documented in the sample.
+        for key in ["default_repo", "pull_url", "push_url", "date_format"] {
             assert!(
                 sample_raw.contains(key),
                 "sample file must document the `{key}` parameter"
@@ -265,28 +364,40 @@ mod tests {
         // A fully-populated Config must survive a round-trip through the sample
         // schema: save then load must preserve every field.
         let mut full = Config::default();
-        full.user.name = Some("alice".into());
-        full.user.pull_url = Some("https://example.com/alice.git".into());
-        full.user.push_url = Some("git@example.com:alice.git".into());
+        full.add_repo(
+            "main",
+            "https://example.com/alice.git",
+            "git@example.com:alice.git",
+        )
+        .expect("add");
+        let repo = full.repo_mut("main").expect("repo");
+        repo.add_following("abc", "https://example.com/bob.git");
+        repo.set_alias("abc", "bob");
         full.list.date_format = Some("%Y/%m/%d".into());
-        full.add_following("abc", "https://example.com/bob.git");
-        full.set_alias("abc", "bob");
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
         let round = Config::load(&path).expect("load");
-        assert_eq!(round.user.name, Some("alice".into()));
+        assert_eq!(round.default_repo(), Some("main"));
         assert_eq!(
-            round.following.get("abc").map(String::as_str),
+            round
+                .repo("main")
+                .and_then(|r| r.following.get("abc"))
+                .map(String::as_str),
             Some("https://example.com/bob.git")
         );
-        assert_eq!(round.aliases.get("abc").map(String::as_str), Some("bob"));
+        assert_eq!(
+            round
+                .repo("main")
+                .and_then(|r| r.aliases.get("abc"))
+                .map(String::as_str),
+            Some("bob")
+        );
         assert_eq!(round.date_format(), Some("%Y/%m/%d"));
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.
-        assert!(cfg.user.name.is_none());
-        assert!(cfg.following.is_empty());
-        assert!(cfg.aliases.is_empty());
+        assert!(cfg.repos.is_empty());
+        assert!(cfg.default_repo().is_none());
     }
 }

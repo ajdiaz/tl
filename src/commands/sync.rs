@@ -16,38 +16,42 @@ use crate::config::Config;
 use crate::git::Git;
 use crate::paths::Paths;
 
-/// Synchronize the local timeline with the pull URL and followed users.
+/// Synchronize a repository's timeline with the pull URL and followed users.
 ///
 /// # Arguments
 ///
 /// * `git` — the git backend to operate on.
 /// * `paths` — resolved filesystem layout.
-/// * `config` — configuration holding the user's pull URL.
+/// * `config` — configuration holding the repository's pull URL.
+/// * `repo` — the name of the repository to sync.
 ///
 /// # Returns
 ///
 /// `Ok(())` when the timeline is up to date.
-pub fn run(git: &dyn Git, paths: &Paths, config: &Config) -> Result<()> {
-    if !paths.timeline.exists() {
+pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str) -> Result<()> {
+    let timeline = paths.timeline(repo);
+    if !timeline.exists() {
         bail!(
-            "no timeline found at `{}`; run `tl create` first",
-            paths.timeline.display()
+            "no timeline found for repository `{repo}` at `{}`; run `tl create` first",
+            timeline.display()
         );
     }
+    let repo_cfg = config
+        .repo(repo)
+        .with_context(|| format!("repository `{repo}` not found in the config"))?;
 
-    if let Some(pull_url) = config.user.pull_url.as_deref() {
-        if git
-            .remote_has_head(pull_url)
-            .with_context(|| format!("cannot inspect remote `{pull_url}`"))?
-        {
-            git.pull(&paths.timeline, pull_url)
-                .with_context(|| format!("cannot pull from `{pull_url}`"))?;
-        } else {
-            eprintln!("nothing to pull from `{pull_url}`");
-        }
+    let pull_url = repo_cfg.pull_url.as_str();
+    if git
+        .remote_has_head(pull_url)
+        .with_context(|| format!("cannot inspect remote `{pull_url}`"))?
+    {
+        git.pull(&timeline, pull_url)
+            .with_context(|| format!("cannot pull from `{pull_url}`"))?;
+    } else {
+        eprintln!("nothing to pull from `{pull_url}`");
     }
 
-    git.submodule_update(&paths.timeline)
+    git.submodule_update(&timeline)
         .context("cannot update followed submodules")?;
     eprintln!("timeline is up to date");
     Ok(())
@@ -59,69 +63,56 @@ mod tests {
     use crate::git::MockGit;
     use tempfile::tempdir;
 
-    fn paths_with_timeline(dir: &tempfile::TempDir) -> Paths {
+    fn paths_with_timeline(dir: &tempfile::TempDir, repo: &str) -> Paths {
         let paths = Paths::resolve(
             Some(&dir.path().join("data")),
             Some(&dir.path().join("cfg").join("tl.toml")),
         )
         .expect("paths");
-        std::fs::create_dir_all(&paths.timeline).expect("mkdir");
+        std::fs::create_dir_all(paths.timeline(repo)).expect("mkdir");
         paths
     }
 
     #[test]
     fn sync_pulls_and_updates_submodules() {
         let dir = tempdir().expect("tempdir");
-        let paths = paths_with_timeline(&dir);
+        let paths = paths_with_timeline(&dir, "main");
         let mut config = Config::default();
-        config.user.pull_url = Some("https://example.com/alice.git".into());
+        config
+            .add_repo("main", "https://example.com/alice.git", "u")
+            .expect("add");
 
         let git = MockGit::new();
-        run(&git, &paths, &config).expect("run");
+        run(&git, &paths, &config, "main").expect("run");
 
+        let timeline = paths.timeline("main");
         assert_eq!(
             git.calls(),
             vec![
                 "remote_has_head:https://example.com/alice.git".to_string(),
-                format!(
-                    "pull:{}:https://example.com/alice.git",
-                    paths.timeline.display()
-                ),
-                format!("submodule_update:{}", paths.timeline.display()),
+                format!("pull:{}:https://example.com/alice.git", timeline.display()),
+                format!("submodule_update:{}", timeline.display()),
             ]
-        );
-    }
-
-    #[test]
-    fn sync_without_pull_url_skips_pull() {
-        let dir = tempdir().expect("tempdir");
-        let paths = paths_with_timeline(&dir);
-        let config = Config::default();
-
-        let git = MockGit::new();
-        run(&git, &paths, &config).expect("run");
-
-        assert_eq!(
-            git.calls(),
-            vec![format!("submodule_update:{}", paths.timeline.display())]
         );
     }
 
     #[test]
     fn sync_skips_pull_when_remote_has_no_head() {
         let dir = tempdir().expect("tempdir");
-        let paths = paths_with_timeline(&dir);
+        let paths = paths_with_timeline(&dir, "main");
         let mut config = Config::default();
-        config.user.pull_url = Some("https://empty.git".into());
+        config
+            .add_repo("main", "https://empty.git", "u")
+            .expect("add");
 
         let git = MockGit::with_remote_has_head(false);
-        run(&git, &paths, &config).expect("run");
+        run(&git, &paths, &config, "main").expect("run");
 
         assert_eq!(
             git.calls(),
             vec![
                 "remote_has_head:https://empty.git".to_string(),
-                format!("submodule_update:{}", paths.timeline.display()),
+                format!("submodule_update:{}", paths.timeline("main").display()),
             ]
         );
     }
@@ -135,8 +126,20 @@ mod tests {
         )
         .expect("paths");
         let git = MockGit::new();
-        let err = run(&git, &paths, &Config::default()).unwrap_err();
+        let mut config = Config::default();
+        config.add_repo("main", "p", "u").expect("add");
+        let err = run(&git, &paths, &config, "main").unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
+    }
+
+    #[test]
+    fn sync_requires_repo_in_config() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let git = MockGit::new();
+        let config = Config::default();
+        let err = run(&git, &paths, &config, "main").unwrap_err();
+        assert!(err.to_string().contains("not found in the config"));
     }
 
     #[test]
@@ -198,10 +201,10 @@ mod tests {
         }
 
         let dir = tempdir().expect("tempdir");
-        let paths = paths_with_timeline(&dir);
+        let paths = paths_with_timeline(&dir, "main");
         let mut config = Config::default();
-        config.user.pull_url = Some("https://x.git".into());
-        let err = run(&FailingPull, &paths, &config).unwrap_err();
+        config.add_repo("main", "https://x.git", "u").expect("add");
+        let err = run(&FailingPull, &paths, &config, "main").unwrap_err();
         assert!(err.to_string().contains("cannot pull"));
     }
 }

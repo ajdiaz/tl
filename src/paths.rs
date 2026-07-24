@@ -1,8 +1,9 @@
 //! Path resolution for the `tl` application.
 //!
 //! `tl` stores all of its state under the `tl` directory, following the XDG
-//! Base Directory Specification. The user timeline is a git repository located
-//! at `<data_root>/timeline`, and the `FOLLOW` submodules live inside it.
+//! Base Directory Specification. Each user repository is a git repository
+//! located at `<data_root>/repos/<name>/timeline`, and the `FOLLOW` submodules
+//! live inside each timeline.
 //!
 //! The data root and config file location can be overridden at runtime via
 //! command-line flags (see [`Paths::resolve`]), which is what the integration
@@ -15,12 +16,10 @@ use anyhow::{Context, Result};
 /// Resolved filesystem layout for the application.
 #[derive(Debug, Clone)]
 pub struct Paths {
-    /// Root directory holding all `tl` data (timeline repository and friends).
+    /// Root directory holding all `tl` data.
     pub data_root: PathBuf,
-    /// The user timeline git repository.
-    pub timeline: PathBuf,
-    /// Directory (inside [`Paths::timeline`]) holding the followed submodules.
-    pub follow: PathBuf,
+    /// Root directory holding all user repositories.
+    pub repos_root: PathBuf,
     /// Path to the TOML configuration file.
     pub config_file: PathBuf,
 }
@@ -54,12 +53,38 @@ impl Paths {
                 .join("tl")
                 .join("tl.toml")
         });
+        let repos_root = data_root.join("repos");
         Ok(Self {
-            timeline: data_root.join("timeline"),
-            follow: data_root.join("timeline").join("FOLLOW"),
             data_root,
+            repos_root,
             config_file,
         })
+    }
+
+    /// The directory holding a named repository's timeline.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` — the repository name.
+    ///
+    /// # Returns
+    ///
+    /// The timeline directory for the named repository.
+    pub fn timeline(&self, name: &str) -> PathBuf {
+        self.repos_root.join(name).join("timeline")
+    }
+
+    /// The `FOLLOW` submodule directory of a named repository's timeline.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` — the repository name.
+    ///
+    /// # Returns
+    ///
+    /// The follow directory inside the named repository's timeline.
+    pub fn follow(&self, name: &str) -> PathBuf {
+        self.timeline(name).join("FOLLOW")
     }
 }
 
@@ -75,14 +100,24 @@ mod tests {
         let paths = Paths::resolve(Some(&data), Some(&cfg)).expect("resolve");
         assert_eq!(paths.data_root, data);
         assert_eq!(paths.config_file, cfg);
-        assert_eq!(paths.timeline, data.join("timeline"));
-        assert_eq!(paths.follow, data.join("timeline").join("FOLLOW"));
+        assert_eq!(paths.repos_root, data.join("repos"));
+        assert_eq!(
+            paths.timeline("main"),
+            data.join("repos").join("main").join("timeline")
+        );
+        assert_eq!(
+            paths.follow("main"),
+            data.join("repos")
+                .join("main")
+                .join("timeline")
+                .join("FOLLOW")
+        );
     }
 
     #[test]
     fn resolve_defaults_are_xdg_based() {
         let paths = Paths::resolve(None, None).expect("resolve");
-        assert!(paths.timeline.to_string_lossy().ends_with("tl/timeline"));
+        assert!(paths.repos_root.to_string_lossy().ends_with("tl/repos"));
         assert!(paths.config_file.to_string_lossy().ends_with("tl/tl.toml"));
     }
 }

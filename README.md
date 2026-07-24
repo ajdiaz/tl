@@ -19,6 +19,9 @@ The core idea is beautifully simple:
 * **Every identity is a hash.** Users and folders are identified by the
   SHA3-256 digest of their repository URL, so you never collide with someone
   else's username.
+* **Many repos, one you.** One user can hold several repositories, each named
+  with a friendly alias for its SHA3 id. Commands pick a repository with
+  `--repo <NAME>` and default to the first one created.
 * **Aliases are only for you.** You can attach friendly aliases to the people
   you follow — they live in your config file and are never pushed to any
   timeline.
@@ -30,28 +33,30 @@ Specification:
 
 ```text
 $XDG_DATA_HOME/tl/
-└── timeline/                # your user timeline (a git repository)
-    ├── FOLLOW/              # submodules of the users you follow
-    │   └── <sha3-of-url>/   # one folder per followed user
-    └── ATTACH/<post>/       # files attached to a post
+└── repos/
+    └── <name>/              # one folder per repository
+        └── timeline/        # the repository timeline (a git repository)
+            ├── FOLLOW/      # submodules of the users you follow
+            │   └── <sha3-of-url>/   # one folder per followed user
+            └── ATTACH/<post>/       # files attached to a post
 
 $XDG_CONFIG_HOME/tl/
-└── tl.toml                  # your profile, followed users, and aliases
+└── tl.toml                  # repositories, followed users, and aliases
 ```
 
 ## 🔧 Usage
 
-### ⚙️ Create your timeline
+### ⚙️ Create a timeline
 
 ```console
-$ tl create --pull-url https://example.com/alice/timeline.git \
-            --push-url  git@example.com:alice/timeline.git \
-            --name alice
-timeline created at `/home/alice/.local/share/tl/timeline`
+$ tl create --repo main --pull-url https://example.com/alice/timeline.git \
+            --push-url  git@example.com:alice/timeline.git
+timeline `main` created at `/home/alice/.local/share/tl/repos/main/timeline`
 ```
 
-Both a pull and a push URL are required — either on the command line or
-pre-set in the config file (see below).
+The `--repo` flag names the repository (default: `default`). The first one you
+create becomes the default, used by every other command unless `--repo` is
+given. Pull and push URLs are required on the command line.
 
 `create` also sets a repository-local git identity derived from your user id
 (the SHA3 of the pull URL), so posting works even if you have no global git
@@ -66,6 +71,10 @@ now following `bob` (https://example.com/bob/timeline.git)
 
 A git submodule is added at `FOLLOW/<sha3-of-url>` and the follow is recorded
 as a commit in your timeline, so you can pull updates with a single command.
+
+```console
+$ tl follow https://example.com/carol.git --repo work   # follow in another repo
+```
 
 ### 📝 Post a message
 
@@ -95,21 +104,21 @@ timeline is up to date
 then runs `git submodule update --init --remote` to fetch the newest messages
 from every user you follow. Run it anytime you want to catch up.
 
-### ℹ️ Inspect your timeline
+### ℹ️ Inspect a timeline
 
 ```console
 $ tl info
-path:       /home/alice/.local/share/tl/timeline
+repo:       main
+path:       /home/alice/.local/share/tl/repos/main/timeline
 pull url:   https://example.com/alice/timeline.git
 push url:   git@example.com:alice/timeline.git
 id:         1267de09c2d2285216ba2ab9621b7bcbbe97924cff29d496ec6ec3e4271e8a9c
-name:       -
 messages:   12
 follows:    3
 ```
 
-Shows everything about your local timeline: its location, pull and push URLs,
-your SHA3 user id, display name, message count, and how many users you follow.
+Shows everything about a repository's timeline: its name and location, pull and
+push URLs, your SHA3 user id, message count, and how many users you follow.
 
 ### 📋 List your timeline
 
@@ -142,6 +151,7 @@ Options:
 |--------------------|-----------------------------------------------|
 | `--config <PATH>`  | Override the configuration file path.         |
 | `--data <PATH>`    | Override the data root directory.             |
+| `--repo <NAME>`    | Repository to operate on (defaults to the first created). |
 
 ## 🧬 Identity
 
@@ -156,22 +166,28 @@ the same 64-character lowercase hex id — on any machine, forever.
 
 ## 📜 Configuration
 
-The config file (`$XDG_CONFIG_HOME/tl/tl.toml`) is where your profile lives:
+The config file (`$XDG_CONFIG_HOME/tl/tl.toml`) holds your repositories, each
+with its own followed users and aliases:
 
 ```toml
-[user]
-name = "alice"
+default_repo = "main"
+
+[repo.main]
 pull_url = "https://example.com/alice/timeline.git"
 push_url = "git@example.com:alice/timeline.git"
 
-[list]
-date_format = "%Y-%m-%d %H:%M:%S"
-
-[following]
+[repo.main.following]
 "<sha3-of-url>" = "https://example.com/bob/timeline.git"
 
-[aliases]
+[repo.main.aliases]
 "<sha3-of-url>" = "bob"
+
+[repo.work]
+pull_url = "https://example.com/alice/work.git"
+push_url = "git@example.com:alice/work.git"
+
+[list]
+date_format = "%Y-%m-%d %H:%M:%S"
 ```
 
 See `config/tl.toml.sample` for a commented example.

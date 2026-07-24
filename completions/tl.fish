@@ -4,10 +4,10 @@ complete -c tl -n '__fish_use_subcommand' -s h -l help -d 'Print help informatio
 complete -c tl -n '__fish_use_subcommand' -s V -l version -d 'Print version information'
 complete -c tl -n '__fish_use_subcommand' -l config -r -d 'Override the configuration file path'
 complete -c tl -n '__fish_use_subcommand' -l data -r -d 'Override the data root directory'
+complete -c tl -n '__fish_use_subcommand' -l repo -r -d 'Repository to operate on'
 
 complete -c tl -n '__fish_seen_subcommand_from create' -l pull-url -r -d 'URL used to pull the timeline'
 complete -c tl -n '__fish_seen_subcommand_from create' -l push-url -r -d 'URL used to push the timeline'
-complete -c tl -n '__fish_seen_subcommand_from create' -l name -r -d 'Optional display name for the local user'
 
 complete -c tl -n '__fish_seen_subcommand_from follow' -l alias -r -d 'Optional local alias for the followed user'
 

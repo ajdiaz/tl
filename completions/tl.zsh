@@ -3,10 +3,10 @@
 _tl() {
     local -a commands
     commands=(
-        'create:Create the local user timeline repository'
+        'create:Create a user timeline repository'
         'follow:Follow another user timeline'
-        'info:Show details about the local timeline'
-        'list:List posts from your timeline and the users you follow'
+        'info:Show details about a repository timeline'
+        'list:List posts from a repository timeline'
         'post:Publish a new post on your timeline'
         'sync:Update your local timeline with new messages'
     )
@@ -14,6 +14,7 @@ _tl() {
     _arguments -C \
         '--config[Override the configuration file path]:file:_files' \
         '--data[Override the data root directory]:dir:_directories' \
+        '--repo[Repository to operate on]:repo:' \
         '--help[Print help information]' \
         '--version[Print version information]' \
         '1:command:->cmd' \
@@ -29,7 +30,6 @@ _tl() {
                     _arguments \
                         '--pull-url[URL used to pull the timeline]:url:' \
                         '--push-url[URL used to push the timeline]:url:' \
-                        '--name[Optional display name for the local user]:name:' \
                         '--help[Print help information]'
                     ;;
                 follow)
