@@ -1,7 +1,7 @@
 //! Configuration file handling for the `tl` application.
 //!
 //! The configuration file is a TOML document stored at
-//! `$XDG_CONFIG_HOME/.tl/tl.toml`. It holds:
+//! `$XDG_CONFIG_HOME/tl/tl.toml`. It holds:
 //!
 //! * the local user's pull and push URLs,
 //! * a human-friendly display name,

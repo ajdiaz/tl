@@ -3,7 +3,7 @@
 # ============================================================================
 #
 # This is the reference for every parameter `tl` understands. Copy this file to
-# `$XDG_CONFIG_HOME/.tl/tl.toml` and edit it to suit your needs.
+# `$XDG_CONFIG_HOME/tl/tl.toml` and edit it to suit your needs.
 #
 # Every parameter documents its default value. Parameters shown commented out
 # (`# key = ...`) are optional and fall back to their default when omitted.

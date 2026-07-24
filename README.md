@@ -25,17 +25,17 @@ The core idea is beautifully simple:
 
 ## 📁 Storage layout
 
-Everything lives under the `.tl/` directory, following the XDG Base Directory
+Everything lives under the `tl/` directory, following the XDG Base Directory
 Specification:
 
 ```text
-$XDG_DATA_HOME/.tl/
+$XDG_DATA_HOME/tl/
 └── timeline/                # your user timeline (a git repository)
     ├── FOLLOW/              # submodules of the users you follow
     │   └── <sha3-of-url>/   # one folder per followed user
     └── ATTACH/<post>/       # files attached to a post
 
-$XDG_CONFIG_HOME/.tl/
+$XDG_CONFIG_HOME/tl/
 └── tl.toml                  # your profile, followed users, and aliases
 ```
 
@@ -47,7 +47,7 @@ $XDG_CONFIG_HOME/.tl/
 $ tl create --pull-url https://example.com/alice/timeline.git \
             --push-url  git@example.com:alice/timeline.git \
             --name alice
-timeline created at `/home/alice/.local/share/.tl/timeline`
+timeline created at `/home/alice/.local/share/tl/timeline`
 ```
 
 Both a pull and a push URL are required — either on the command line or
@@ -132,7 +132,7 @@ the same 64-character lowercase hex id — on any machine, forever.
 
 ## 📜 Configuration
 
-The config file (`$XDG_CONFIG_HOME/.tl/tl.toml`) is where your profile lives:
+The config file (`$XDG_CONFIG_HOME/tl/tl.toml`) is where your profile lives:
 
 ```toml
 [user]

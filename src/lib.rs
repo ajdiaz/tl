@@ -108,14 +108,14 @@
 //!
 //! ## Configuration
 //!
-//! The configuration file lives at `$XDG_CONFIG_HOME/.tl/tl.toml` (or
-//! `~/.config/.tl/tl.toml`). See [`config`] for the schema. A sample file is
+//! The configuration file lives at `$XDG_CONFIG_HOME/tl/tl.toml` (or
+//! `~/.config/tl/tl.toml`). See [`config`] for the schema. A sample file is
 //! shipped at `config/tl.toml.sample` in the repository.
 //!
 //! ## Storage layout
 //!
 //! ```text
-//! $XDG_DATA_HOME/.tl/
+//! $XDG_DATA_HOME/tl/
 //! └── timeline/            # your user timeline (a git repository)
 //!     ├── FOLLOW/          # submodules of the users you follow
 //!     │   └── <sha3-url>/  # one folder per followed user
