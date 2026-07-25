@@ -124,6 +124,11 @@ pub struct List {
     ///
     /// The CLI `--date-format` flag always overrides this value.
     pub date_format: Option<String>,
+    /// Keep replies whose original post is not present in any timeline.
+    ///
+    /// The CLI `--show-orphans` flag, when given, enables this regardless of
+    /// the config value.
+    pub show_orphans: Option<bool>,
 }
 
 impl Config {
@@ -354,7 +359,13 @@ mod tests {
         }
 
         // Every parameter documented in the sample.
-        for key in ["default_repo", "pull_url", "push_url", "date_format"] {
+        for key in [
+            "default_repo",
+            "pull_url",
+            "push_url",
+            "date_format",
+            "show_orphans",
+        ] {
             assert!(
                 sample_raw.contains(key),
                 "sample file must document the `{key}` parameter"
@@ -374,6 +385,7 @@ mod tests {
         repo.add_following("abc", "https://example.com/bob.git");
         repo.set_alias("abc", "bob");
         full.list.date_format = Some("%Y/%m/%d".into());
+        full.list.show_orphans = Some(true);
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
@@ -394,6 +406,7 @@ mod tests {
             Some("bob")
         );
         assert_eq!(round.date_format(), Some("%Y/%m/%d"));
+        assert_eq!(round.list.show_orphans, Some(true));
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

@@ -69,7 +69,7 @@ pub fn run(
 /// # Returns
 ///
 /// The destination path relative to `timeline`.
-fn copy_attachment(src: &Path, timeline: &Path, post_dir: &str) -> Result<PathBuf> {
+pub(crate) fn copy_attachment(src: &Path, timeline: &Path, post_dir: &str) -> Result<PathBuf> {
     if !src.is_file() {
         bail!("attachment `{}` is not a file", src.display());
     }
@@ -92,7 +92,7 @@ fn copy_attachment(src: &Path, timeline: &Path, post_dir: &str) -> Result<PathBu
 /// # Returns
 ///
 /// A unique directory name.
-fn unique_dir() -> String {
+pub(crate) fn unique_dir() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

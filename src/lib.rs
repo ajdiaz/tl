@@ -70,14 +70,19 @@
 //!
 //! Lists posts from the active repository's timeline and, unless `--user-only`
 //! is given, from every timeline it follows. Posts are sorted newest-first by
-//! default. Each message shows its type — `post` or `follow` — inferred from
-//! the commit subject (a `follow <url>` subject is a follow).
+//! default. Each message shows its type — `post`, `follow` or `reply` —
+//! inferred from the commit subject (a `follow <url>` subject is a follow, a
+//! `reply <id> <text>` subject is a reply).
 //!
 //! Every post is prefixed with a sequential id (1-based, newest first, over
 //! the whole timeline including followed users). The ids are stable regardless
 //! of `--reverse` or `--limit`, so they can be passed to
-//! [`commands::list::find_by_id`] (or future reply/expand commands) to refer
-//! to a specific post.
+//! [`commands::list::find_by_id`] or the `reply` command to refer to a
+//! specific post.
+//!
+//! Replies are threaded directly below the message they answer. A reply whose
+//! original message is not present in any local or followed timeline is
+//! dropped unless `--show-orphans` is given.
 //!
 //! ```text
 //! tl list --limit 20
@@ -92,6 +97,7 @@
 //!   to `%Y-%m-%d %H:%M:%S` (`YYYY-mm-dd HH:MM:ss`). When set in the config
 //!   file under `[list] date_format` it is used unless this flag is given, in
 //!   which case the flag always wins.
+//! * `--show-orphans` — keep replies whose original message is missing.
 //!
 //! ### `post`
 //!
@@ -108,6 +114,24 @@
 //!
 //! * `<MESSAGE>` — the post content (the commit message, required).
 //! * `--attach <FILE>` — a file to attach to the post; may be repeated.
+//!
+//! ### `reply`
+//!
+//! Posts a reply to a message shown in `tl list`, identified by its sequential
+//! id. The reply's commit subject is `reply <parent-id> <text>`, where
+//! `<parent-id>` is the unique id of the message being answered —
+//! `sha3(repo_url):<commit>` — so that `tl list` can thread the reply directly
+//! under its parent.
+//!
+//! ```text
+//! tl reply 3 "thanks, that clears it up"
+//! ```
+//!
+//! Options:
+//!
+//! * `<ID>` — the sequential id of the post to reply to (from `tl list`).
+//! * `<MESSAGE>` — the reply content (the commit message, required).
+//! * `--attach <FILE>` — a file to attach to the reply; may be repeated.
 //!
 //! ### `reset`
 //!
@@ -166,7 +190,10 @@
 //! * User identity: SHA3-256 hex digest of the repository pull URL (64 chars).
 //! * Repository names are human-friendly aliases for the user id.
 //! * Message kinds: a commit subject starting with `follow ` is a [`git::PostKind::Follow`],
-//!   anything else is a [`git::PostKind::Post`].
+//!   a `reply <id> <text>` subject is a [`git::PostKind::Reply`], and anything
+//!   else is a [`git::PostKind::Post`].
+//! * Unique message ids: `sha3(repo_url):<commit>` — see [`git::message_id`].
+//!   Replies reference their parent by this id in the commit subject.
 //! * Git log format for posts: `%H\x1f%an\x1f%aI\x1f%s` (commit, author, ISO
 //!   8601 date, subject).
 //!

@@ -28,6 +28,12 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use thiserror::Error;
 
+/// The prefix marking a commit subject as a reply.
+pub const REPLY_PREFIX: &str = "reply ";
+
+/// The separator between the repo id and the commit id inside a message id.
+pub const MSG_ID_SEP: char = ':';
+
 /// The kind of a message, inferred from the commit that carries it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PostKind {
@@ -35,13 +41,16 @@ pub enum PostKind {
     Post,
     /// A follow of another user's timeline (commit subject starts with `follow`).
     Follow,
+    /// A reply to another post (commit subject starts with `reply <id>`).
+    Reply,
 }
 
 impl PostKind {
     /// Infer the message kind from its commit subject.
     ///
-    /// Follows are committed with a subject of the form `follow <url>`, so any
-    /// subject starting with `follow ` is a follow; everything else is a post.
+    /// Follows are committed with a subject of the form `follow <url>` and
+    /// replies with `reply <id> <text>`, so any subject starting with those
+    /// prefixes gets the matching kind; everything else is a post.
     ///
     /// # Arguments
     ///
@@ -53,6 +62,8 @@ impl PostKind {
     pub fn from_message(message: &str) -> Self {
         if message.starts_with("follow ") {
             PostKind::Follow
+        } else if message.starts_with(REPLY_PREFIX) {
+            PostKind::Reply
         } else {
             PostKind::Post
         }
@@ -64,8 +75,44 @@ impl fmt::Display for PostKind {
         match self {
             PostKind::Post => write!(f, "post"),
             PostKind::Follow => write!(f, "follow"),
+            PostKind::Reply => write!(f, "reply"),
         }
     }
+}
+
+/// Build the unique message id of a commit in a repository.
+///
+/// The id is the SHA3 of the repository's pull URL, a separator, and the full
+/// commit hash: `sha3(url):<commit>`. It uniquely identifies a message across
+/// every timeline.
+///
+/// # Arguments
+///
+/// * `repo_url` — the repository's pull URL.
+/// * `commit` — the full commit hash.
+///
+/// # Returns
+///
+/// The unique message id.
+pub fn message_id(repo_url: &str, commit: &str) -> String {
+    format!("{}{}{}", crate::ids::user_id(repo_url), MSG_ID_SEP, commit)
+}
+
+/// Extract the id of the message a reply answers, from a reply subject.
+///
+/// A reply subject has the form `reply <id> <text>`; the id is the first
+/// whitespace-separated token after the `reply ` prefix.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The parent message id, or `None` when the subject is not a reply.
+pub fn reply_parent_id(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(REPLY_PREFIX)?;
+    rest.split_whitespace().next()
 }
 
 /// A single post in a timeline, i.e. one commit.
@@ -86,7 +133,8 @@ impl Commit {
     ///
     /// # Returns
     ///
-    /// [`PostKind::Follow`] when the subject starts with `follow `, otherwise
+    /// [`PostKind::Follow`] when the subject starts with `follow `,
+    /// [`PostKind::Reply`] when it starts with `reply `, otherwise
     /// [`PostKind::Post`].
     pub fn kind(&self) -> PostKind {
         PostKind::from_message(&self.message)
@@ -250,6 +298,14 @@ impl Git for SystemGit {
     }
 
     fn log(&self, dir: &Path) -> Result<Vec<Commit>, GitError> {
+        // A repository with no commits yet has no HEAD; treat it as empty
+        // instead of letting `git log` fail.
+        if self
+            .stdout(dir, &["rev-parse", "--verify", "HEAD"])
+            .is_err()
+        {
+            return Ok(Vec::new());
+        }
         let fmt = "--format=%H\x1f%an\x1f%aI\x1f%s";
         let out = self.stdout(dir, &["log", fmt])?;
         Ok(parse_log(&out))
@@ -514,10 +570,14 @@ mod tests {
     }
 
     #[test]
-    fn post_kind_infers_follow_from_subject() {
+    fn post_kind_infers_from_subject() {
         assert_eq!(
             PostKind::from_message("follow https://example.com/bob.git"),
             PostKind::Follow
+        );
+        assert_eq!(
+            PostKind::from_message("reply abc123:def456 nice point"),
+            PostKind::Reply
         );
         assert_eq!(PostKind::from_message("hello world"), PostKind::Post);
         assert_eq!(PostKind::from_message("followme"), PostKind::Post);
@@ -538,14 +598,46 @@ mod tests {
             date: "2026-01-01T10:00:00+00:00".into(),
             message: "a normal post".into(),
         };
+        let reply = Commit {
+            hash: "h3".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: "reply abc123:def456 thanks!".into(),
+        };
         assert_eq!(follow.kind(), PostKind::Follow);
         assert_eq!(post.kind(), PostKind::Post);
+        assert_eq!(reply.kind(), PostKind::Reply);
     }
 
     #[test]
     fn post_kind_displays() {
         assert_eq!(PostKind::Post.to_string(), "post");
         assert_eq!(PostKind::Follow.to_string(), "follow");
+        assert_eq!(PostKind::Reply.to_string(), "reply");
+    }
+
+    #[test]
+    fn message_id_round_trips() {
+        let commit = "abc123";
+        let id = message_id("https://example.com/a.git", commit);
+        assert_eq!(
+            id,
+            format!(
+                "{}:{commit}",
+                crate::ids::user_id("https://example.com/a.git")
+            )
+        );
+    }
+
+    #[test]
+    fn reply_parent_id_parses_subject() {
+        let id = message_id("https://example.com/a.git", "abc123");
+        assert_eq!(
+            reply_parent_id(&format!("{REPLY_PREFIX}{id} good point")),
+            Some(id.as_str())
+        );
+        assert_eq!(reply_parent_id("hello world"), None);
+        assert_eq!(reply_parent_id("reply "), None);
     }
 
     #[test]

@@ -8,6 +8,7 @@ _tl() {
         'info:Show details about a repository timeline'
         'list:List posts from a repository timeline'
         'post:Publish a new post on your timeline'
+        'reply:Reply to a post shown in the timeline'
         'reset:Discard dirty files in a repository timeline'
         'sync:Update your local timeline with new messages'
     )
@@ -45,6 +46,7 @@ _tl() {
                         '--user-only[Only show posts from your own timeline]' \
                         '--reverse[Print oldest posts first]' \
                         '--date-format[strftime-style format for post dates]:format:' \
+                        '--show-orphans[Keep replies whose original message is missing]' \
                         '--help[Print help information]'
                     ;;
                 post)
@@ -52,6 +54,13 @@ _tl() {
                         '--attach[File to attach to the post]:file:_files' \
                         '--help[Print help information]' \
                         '1:message:'
+                    ;;
+                reply)
+                    _arguments \
+                        '--attach[File to attach to the reply]:file:_files' \
+                        '--help[Print help information]' \
+                        '1:id:' \
+                        '2:message:'
                     ;;
                 reset)
                     _arguments \

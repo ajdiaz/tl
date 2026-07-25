@@ -92,3 +92,9 @@ push_url = "git@example.com:alice/timeline.git"
 #
 # Default: "%Y-%m-%d %H:%M:%S" (i.e. YYYY-mm-dd HH:MM:ss).
 # date_format = "%Y-%m-%d %H:%M:%S"
+
+# Keep replies whose original post is not present in any followed or local
+# timeline. The `--show-orphans` flag on the command line always enables this.
+#
+# Default: false.
+# show_orphans = false

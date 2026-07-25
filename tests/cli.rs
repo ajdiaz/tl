@@ -629,3 +629,98 @@ fn reset_requires_create() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
 }
+
+#[test]
+fn reply_is_threaded_under_parent() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let timeline = default_timeline(&data);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "https://me.git", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "original question"]);
+
+    // Reply to post id 1.
+    let out = ok(&data, &config, &["reply", "1", "great answer"]);
+    assert!(out.contains("replied to"), "reply was:\n{out}");
+
+    // The reply is threaded directly below the parent and carries the reply
+    // kind with the parent message id in its subject.
+    let list = ok(&data, &config, &["list"]);
+    assert!(list.contains("original question"), "list was:\n{list}");
+    assert!(list.contains("reply  reply "), "list was:\n{list}");
+    assert!(list.contains("great answer"), "list was:\n{list}");
+    let orig_pos = list.find("original question").expect("parent in list");
+    let reply_pos = list.find("great answer").expect("reply in list");
+    assert!(
+        reply_pos > orig_pos,
+        "reply must come after parent:\n{list}"
+    );
+
+    // The parent message id appears in the reply subject and is consistent.
+    let me_url = "https://me.git";
+    let orig_hash = git(&timeline, &["rev-parse", "HEAD~1"]).trim().to_string();
+    let parent_id = format!("{}:{orig_hash}", tl::ids::user_id(me_url));
+    assert!(list.contains(&parent_id), "list was:\n{list}");
+}
+
+#[test]
+fn reply_to_missing_id_fails() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let out = tl(&data, &config, &["reply", "99", "nope"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no post with id"));
+}
+
+#[test]
+fn list_show_orphans_keeps_dangling_replies() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let timeline = default_timeline(&data);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "a normal post"]);
+
+    // Commit a reply referencing a parent that does not exist in any timeline.
+    let bogus_id = format!("{}:deadbeef", tl::ids::user_id("p"));
+    git(
+        &timeline,
+        &[
+            "commit",
+            "--allow-empty",
+            "-m",
+            &format!("reply {bogus_id} where is my parent"),
+        ],
+    );
+
+    // By default the orphan reply is hidden.
+    let default = ok(&data, &config, &["list"]);
+    assert!(
+        !default.contains("where is my parent"),
+        "default list:\n{default}"
+    );
+    assert!(
+        default.contains("a normal post"),
+        "default list:\n{default}"
+    );
+
+    // With --show-orphans it is shown.
+    let shown = ok(&data, &config, &["list", "--show-orphans"]);
+    assert!(shown.contains("where is my parent"), "shown list:\n{shown}");
+}

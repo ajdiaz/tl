@@ -69,6 +69,8 @@ enum Command {
     List(ListArgs),
     /// Publish a new post on your timeline.
     Post(PostArgs),
+    /// Reply to a post shown in the timeline.
+    Reply(ReplyArgs),
     /// Discard any dirty files in a repository's timeline.
     Reset,
     /// Update your local timeline with new messages from your remote and the
@@ -110,6 +112,20 @@ struct ListArgs {
     /// the config file.
     #[arg(long)]
     date_format: Option<String>,
+    /// Keep replies whose original post is not present in any timeline.
+    #[arg(long)]
+    show_orphans: bool,
+}
+
+#[derive(Debug, Args)]
+struct ReplyArgs {
+    /// Sequential id of the post to reply to, as shown by `tl list`.
+    id: usize,
+    /// The reply content (used as the commit message).
+    message: String,
+    /// File to attach to the reply; may be repeated.
+    #[arg(long = "attach")]
+    attach: Vec<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -174,15 +190,14 @@ fn run() -> Result<()> {
         }
         Command::List(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            let posts = commands::list::run(
-                &git,
-                &paths,
-                &config,
-                &repo,
-                args.limit,
-                args.user_only,
-                args.reverse,
-            )?;
+            let show_orphans = args.show_orphans || config.list.show_orphans.unwrap_or(false);
+            let options = commands::list::ListOptions {
+                limit: args.limit,
+                user_only: args.user_only,
+                reverse: args.reverse,
+                show_orphans,
+            };
+            let posts = commands::list::run(&git, &paths, &config, &repo, options)?;
             let date_format =
                 commands::list::resolve_date_format(args.date_format.as_deref(), &config);
             for post in posts {
@@ -200,6 +215,18 @@ fn run() -> Result<()> {
         Command::Post(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             commands::post::run(&git, &paths, &repo, &args.message, &args.attach)
+        }
+        Command::Reply(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::reply::run(
+                &git,
+                &paths,
+                &config,
+                &repo,
+                args.id,
+                &args.message,
+                &args.attach,
+            )
         }
         Command::Reset => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;

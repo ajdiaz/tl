@@ -4,7 +4,7 @@ _tl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    commands="create follow info list post reset sync"
+    commands="create follow info list post reply reset sync"
     global_opts="--config --data --repo --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
@@ -39,12 +39,20 @@ _tl() {
         list)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --date-format --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --date-format --show-orphans --help" -- "${cur}") )
                     return 0
                     ;;
             esac
             ;;
         post)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--attach --help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        reply)
             case "${cur}" in
                 -*)
                     COMPREPLY=( $(compgen -W "--attach --help" -- "${cur}") )

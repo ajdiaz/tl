@@ -61,16 +61,44 @@ pub struct Post {
     pub id: usize,
     /// Display name of the timeline the post comes from.
     pub source: String,
+    /// Pull URL of the repository the post lives in (used for message ids).
+    pub repo_url: String,
     /// The underlying commit.
     pub commit: Commit,
 }
 
+impl Post {
+    /// The unique message id of this post: `sha3(repo_url):commit`.
+    ///
+    /// # Returns
+    ///
+    /// The unique message id.
+    pub fn message_id(&self) -> String {
+        crate::git::message_id(&self.repo_url, &self.commit.hash)
+    }
+}
+
+/// Options that shape how a timeline is rendered.
+#[derive(Debug, Clone, Default)]
+pub struct ListOptions {
+    /// Maximum number of posts to print (`None` means all).
+    pub limit: Option<usize>,
+    /// When `true`, only the local user's posts are listed.
+    pub user_only: bool,
+    /// When `true`, print oldest posts first.
+    pub reverse: bool,
+    /// When `true`, keep replies whose parent is missing.
+    pub show_orphans: bool,
+}
+
 /// Render a repository's timeline.
 ///
-/// Each post is assigned a sequential id (1-based) in the canonical newest-first
-/// order, so the ids are stable regardless of `--reverse` or `--limit`. These
-/// ids can be passed to [`find_by_id`] (or future reply/expand commands) to
-/// refer to a specific post.
+/// Replies are threaded directly below the message they answer; replies whose
+/// parent is not present in any followed or local timeline are dropped unless
+/// `options.show_orphans` is true. Each post is then assigned a sequential id
+/// (1-based) in the threaded newest-first order, so the ids are stable
+/// regardless of `reverse` or `limit`. These ids can be passed to
+/// [`find_by_id`] (or the `reply` command) to refer to a specific post.
 ///
 /// # Arguments
 ///
@@ -78,9 +106,7 @@ pub struct Post {
 /// * `paths` — resolved filesystem layout.
 /// * `config` — configuration used to resolve display names.
 /// * `repo` — the name of the repository to list.
-/// * `limit` — maximum number of posts to print (`None` means all).
-/// * `user_only` — when `true`, only the local user's posts are listed.
-/// * `reverse` — when `true`, print oldest posts first.
+/// * `options` — rendering options (limit, filtering, ordering, orphans).
 ///
 /// # Returns
 ///
@@ -90,9 +116,7 @@ pub fn run(
     paths: &Paths,
     config: &Config,
     repo: &str,
-    limit: Option<usize>,
-    user_only: bool,
-    reverse: bool,
+    options: ListOptions,
 ) -> Result<Vec<Post>> {
     let timeline = paths.timeline(repo);
     if !timeline.exists() {
@@ -105,11 +129,18 @@ pub fn run(
         .repo(repo)
         .with_context(|| format!("repository `{repo}` not found in the config"))?;
 
-    let mut posts = ordered_posts(git, paths, repo_cfg, user_only, repo)?;
-    if reverse {
+    let mut posts = ordered_posts(
+        git,
+        paths,
+        repo_cfg,
+        options.user_only,
+        options.show_orphans,
+        repo,
+    )?;
+    if options.reverse {
         posts.reverse();
     }
-    if let Some(n) = limit {
+    if let Some(n) = options.limit {
         posts.truncate(n);
     }
     Ok(posts)
@@ -118,8 +149,9 @@ pub fn run(
 /// Find a post by its sequential id, or `None` when no such post exists.
 ///
 /// The id is the one printed by [`run`] (1-based, newest first, over the whole
-/// timeline including followed users). This lets future commands such as reply
-/// or expand reference a post by the number shown in `tl list`.
+/// timeline including followed users). Orphan replies are not part of the
+/// numbering, matching the default `tl list` output. This lets commands such
+/// as `reply` reference a post by the number shown in `tl list`.
 ///
 /// # Arguments
 ///
@@ -149,17 +181,17 @@ pub fn find_by_id(
     let repo_cfg = config
         .repo(repo)
         .with_context(|| format!("repository `{repo}` not found in the config"))?;
-    Ok(ordered_posts(git, paths, repo_cfg, false, repo)?
+    Ok(ordered_posts(git, paths, repo_cfg, false, false, repo)?
         .into_iter()
         .find(|p| p.id == id))
 }
 
-/// Collect posts, sort them newest-first, and assign each a sequential 1-based
-/// id.
+/// Collect posts, thread replies below their parents, and assign each a
+/// sequential 1-based id in the resulting order.
 ///
-/// The ids are assigned over the full timeline (including followed users unless
-/// `user_only`), so they are stable regardless of `--reverse` or `--limit` and
-/// can be used to reference a post later.
+/// Replies whose parent message is not present in any local or followed
+/// timeline are dropped unless `show_orphans` is true (in which case they are
+/// kept and sorted by date like ordinary posts).
 ///
 /// # Arguments
 ///
@@ -167,30 +199,110 @@ pub fn find_by_id(
 /// * `paths` — resolved filesystem layout.
 /// * `repo_cfg` — the active repository's configuration.
 /// * `user_only` — when `true`, skip followed timelines.
+/// * `show_orphans` — when `true`, keep replies whose parent is missing.
 /// * `repo` — the repository name (used as the local source label).
 ///
 /// # Returns
 ///
-/// The posts, newest first, each carrying its sequential id.
+/// The posts, threaded and newest first, each carrying its sequential id.
 fn ordered_posts(
     git: &dyn Git,
     paths: &Paths,
     repo_cfg: &crate::config::Repo,
     user_only: bool,
+    show_orphans: bool,
     repo: &str,
 ) -> Result<Vec<Post>> {
     let mut posts = collect_posts(git, paths, repo_cfg, user_only, repo)?;
-    posts.sort_by(|a, b| b.commit.date.cmp(&a.commit.date));
+    thread_posts(&mut posts, show_orphans);
     for (i, post) in posts.iter_mut().enumerate() {
         post.id = i + 1;
     }
     Ok(posts)
 }
 
+/// Thread replies below their parent post, dropping orphans unless requested.
+///
+/// Every post is keyed by its [`Post::message_id`]; a reply's parent id is
+/// parsed from its subject. Posts that are not replies (plus orphan replies
+/// when `show_orphans`) become roots, and each reply is emitted directly after
+/// its parent, newest first, so a full conversation thread reads top to bottom.
+///
+/// # Arguments
+///
+/// * `posts` — the collected posts (mutated in place into threaded order).
+/// * `show_orphans` — when `true`, keep replies whose parent is missing.
+fn thread_posts(posts: &mut Vec<Post>, show_orphans: bool) {
+    let mut all = std::mem::take(posts);
+    all.sort_by(|a, b| b.commit.date.cmp(&a.commit.date));
+
+    // Map every present message id to its position.
+    let by_id: std::collections::HashMap<String, usize> = all
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.message_id(), i))
+        .collect();
+
+    // Child indices per parent, plus an orphan flag for replies with no parent.
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
+    let mut orphan = vec![false; all.len()];
+    for (i, post) in all.iter().enumerate() {
+        if post.commit.kind() != crate::git::PostKind::Reply {
+            continue;
+        }
+        match crate::git::reply_parent_id(post.commit.message.as_str()) {
+            Some(pid) => match by_id.get(pid) {
+                Some(&parent) => children[parent].push(i),
+                None => orphan[i] = true,
+            },
+            None => orphan[i] = true,
+        }
+    }
+
+    // Roots are non-replies plus (when requested) orphan replies.
+    let mut threaded = Vec::with_capacity(all.len());
+    let mut emitted = vec![false; all.len()];
+    for i in 0..all.len() {
+        let is_root =
+            all[i].commit.kind() != crate::git::PostKind::Reply || (show_orphans && orphan[i]);
+        if is_root {
+            emit_thread(i, &all, &children, &mut emitted, &mut threaded);
+        }
+    }
+    *posts = threaded;
+}
+
+/// Recursively append a post and its (already newest-first) replies.
+///
+/// # Arguments
+///
+/// * `i` — the index of the post to emit.
+/// * `all` — all collected posts.
+/// * `children` — child indices per parent.
+/// * `emitted` — which posts have already been placed.
+/// * `out` — the threaded output being built.
+fn emit_thread(
+    i: usize,
+    all: &[Post],
+    children: &[Vec<usize>],
+    emitted: &mut [bool],
+    out: &mut Vec<Post>,
+) {
+    if emitted[i] {
+        return;
+    }
+    emitted[i] = true;
+    out.push(all[i].clone());
+    for &child in &children[i] {
+        emit_thread(child, all, children, emitted, out);
+    }
+}
+
 /// Collect all posts from a repository's timeline and its followed users.
 ///
 /// The sequential ids are left at `0`; [`ordered_posts`] assigns the real ids
-/// after sorting.
+/// after sorting. Each post records the pull URL of the repository it lives in
+/// so its unique message id can be computed.
 ///
 /// # Arguments
 ///
@@ -211,10 +323,12 @@ fn collect_posts(
     repo: &str,
 ) -> Result<Vec<Post>> {
     let mut posts = Vec::new();
+    let repo_url = repo_cfg.pull_url.clone();
     for commit in git.log(&paths.timeline(repo))? {
         posts.push(Post {
             id: 0,
             source: repo.to_string(),
+            repo_url: repo_url.clone(),
             commit,
         });
     }
@@ -227,10 +341,14 @@ fn collect_posts(
                 .context("non-UTF-8 submodule folder name")?
                 .to_string();
             let source = repo_cfg.display_name(&id);
+            let url = repo_cfg
+                .followed_url(&id)
+                .with_context(|| format!("followed user `{id}` has no URL in the config"))?;
             for commit in git.log(&dir)? {
                 posts.push(Post {
                     id: 0,
                     source: source.clone(),
+                    repo_url: url.to_string(),
                     commit,
                 });
             }
@@ -306,7 +424,7 @@ mod tests {
             MockGit::with_commits(vec![commit("01", "oldest-own"), commit("03", "newest-own")]);
         // MockGit returns the same commits for every repo, so the ordering test
         // is driven by the date sort alone.
-        let posts = run(&git, &paths, &config, "main", None, false, false).expect("run");
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
         assert!(posts[0].commit.date >= posts.last().unwrap().commit.date);
         assert!(posts.len() >= 4);
     }
@@ -315,7 +433,7 @@ mod tests {
     fn list_ids_are_sequential() {
         let (paths, config, _dir) = setup(vec!["https://u1.git"]);
         let git = MockGit::with_commits(vec![commit("01", "a"), commit("02", "b")]);
-        let posts = run(&git, &paths, &config, "main", None, false, false).expect("run");
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
         for (i, post) in posts.iter().enumerate() {
             assert_eq!(post.id, i + 1);
         }
@@ -347,11 +465,87 @@ mod tests {
             .is_none());
     }
 
+    fn post(day: &str, hash: &str, url: &str, msg: &str) -> Post {
+        Post {
+            id: 0,
+            source: "main".into(),
+            repo_url: url.into(),
+            commit: Commit {
+                hash: hash.into(),
+                author: "a".into(),
+                date: format!("2026-01-{day}T10:00:00+00:00"),
+                message: msg.into(),
+            },
+        }
+    }
+
+    fn reply_to(day: &str, hash: &str, url: &str, parent: &str, text: &str) -> Post {
+        let parent_id = crate::git::message_id(url, parent);
+        let subject = format!("{} {parent_id} {text}", crate::git::REPLY_PREFIX);
+        post(day, hash, url, &subject)
+    }
+
+    #[test]
+    fn thread_places_reply_under_parent() {
+        let url = "https://example.com/a.git";
+        let mut posts = vec![
+            post("03", "rep1", url, "reply later"),
+            post("01", "orig", url, "original post"),
+            reply_to("02", "rep1", url, "orig", "my reply"),
+        ];
+        thread_posts(&mut posts, false);
+        // Original (id-assigned later) then its reply directly below.
+        assert_eq!(posts[0].commit.hash, "orig");
+        assert_eq!(posts[1].commit.hash, "rep1");
+        assert_eq!(posts.len(), 2);
+    }
+
+    #[test]
+    fn thread_drops_orphan_unless_shown() {
+        let url = "https://example.com/a.git";
+        let orphan = reply_to("02", "rep1", url, "missing-parent", "hi");
+        let base = post("01", "orig", url, "original post");
+
+        let mut dropped = vec![orphan.clone(), base.clone()];
+        thread_posts(&mut dropped, false);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].commit.hash, "orig");
+
+        let mut shown = vec![orphan.clone(), base.clone()];
+        thread_posts(&mut shown, true);
+        assert_eq!(shown.len(), 2);
+    }
+
+    #[test]
+    fn thread_nests_replies_recursively() {
+        let url = "https://example.com/a.git";
+        let mut posts = vec![
+            post("01", "orig", url, "original"),
+            reply_to("02", "r1", url, "orig", "first reply"),
+            reply_to("03", "r2", url, "r1", "nested reply"),
+        ];
+        thread_posts(&mut posts, false);
+        assert_eq!(posts.len(), 3);
+        assert_eq!(posts[0].commit.hash, "orig");
+        assert_eq!(posts[1].commit.hash, "r1");
+        assert_eq!(posts[2].commit.hash, "r2");
+    }
+
     #[test]
     fn list_user_only_skips_followed() {
         let (paths, config, _dir) = setup(vec!["https://u1.git"]);
         let git = MockGit::with_commits(vec![commit("02", "mine")]);
-        let posts = run(&git, &paths, &config, "main", None, true, false).expect("run");
+        let posts = run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            ListOptions {
+                user_only: true,
+                ..ListOptions::default()
+            },
+        )
+        .expect("run");
         assert!(posts.iter().all(|p| p.source == "main"));
     }
 
@@ -363,7 +557,17 @@ mod tests {
             commit("02", "b"),
             commit("03", "c"),
         ]);
-        let posts = run(&git, &paths, &config, "main", Some(2), false, false).expect("run");
+        let posts = run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            ListOptions {
+                limit: Some(2),
+                ..ListOptions::default()
+            },
+        )
+        .expect("run");
         assert_eq!(posts.len(), 2);
     }
 
@@ -371,7 +575,17 @@ mod tests {
     fn list_reverse_flips_order() {
         let (paths, config, _dir) = setup(vec![]);
         let git = MockGit::with_commits(vec![commit("01", "a"), commit("03", "c")]);
-        let posts = run(&git, &paths, &config, "main", None, false, true).expect("run");
+        let posts = run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            ListOptions {
+                reverse: true,
+                ..ListOptions::default()
+            },
+        )
+        .expect("run");
         assert_eq!(posts[0].commit.date, "2026-01-01T10:00:00+00:00");
         assert_eq!(posts[1].commit.date, "2026-01-03T10:00:00+00:00");
     }
@@ -380,7 +594,7 @@ mod tests {
     fn list_uses_aliases_for_sources() {
         let (paths, config, _dir) = setup(vec!["https://u1.git"]);
         let git = MockGit::with_commits(vec![commit("02", "hi")]);
-        let posts = run(&git, &paths, &config, "main", None, false, false).expect("run");
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
         assert!(posts.iter().any(|p| p.source == "user0"));
         assert!(posts.iter().any(|p| p.source == "main"));
     }
@@ -396,7 +610,7 @@ mod tests {
         let git = MockGit::new();
         let mut config = Config::default();
         config.add_repo("main", "p", "u").expect("add");
-        let err = run(&git, &paths, &config, "main", None, false, false).unwrap_err();
+        let err = run(&git, &paths, &config, "main", ListOptions::default()).unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
     }
 
@@ -411,7 +625,7 @@ mod tests {
         std::fs::create_dir_all(paths.timeline("main")).expect("mkdir");
         let git = MockGit::new();
         let config = Config::default();
-        let err = run(&git, &paths, &config, "main", None, false, false).unwrap_err();
+        let err = run(&git, &paths, &config, "main", ListOptions::default()).unwrap_err();
         assert!(err.to_string().contains("not found in the config"));
     }
 

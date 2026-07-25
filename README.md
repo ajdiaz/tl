@@ -93,6 +93,19 @@ posted: check this out
 Attachments are copied into `ATTACH/<post>/` inside your timeline, so the post
 carries its own content — a commit with the message and the files.
 
+### 💬 Reply to a post
+
+Reply to any message shown by `tl list`, using its sequential id:
+
+```console
+$ tl reply 3 "thanks, that clears it up"
+replied to 7e047ff8...:35880afb...: thanks, that clears it up
+```
+
+The reply is committed as `reply <parent-id> <text>` — where `<parent-id>` is
+the unique id of the message being answered (`sha3(repo_url):<commit>`) — and
+`tl list` threads it directly below its parent. Replies support `--attach` too.
+
 ### ♻️ Reset your timeline
 
 ```console
@@ -136,17 +149,22 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 ```console
 $ tl list
    1. 2026-08-01 15:25:30         alice   post  hello world 🌍
-   2. 2026-08-01 15:20:00           bob   post  check out this cool trick
+   2. 2026-08-01 15:20:00           bob  reply  reply 7e047ff8...:35880afb... nice one
    3. 2026-08-01 15:10:00         alice  follow follow https://example.com/bob/timeline.git
    4. 2026-08-01 15:10:00         alice   post  first post!
 ```
 
 Every message carries a **type**, inferred from the commit that carries it:
-a `follow <url>` commit is a `follow`, everything else is a `post`.
+a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
+`reply`, everything else is a `post`.
 
 Every post is prefixed with a **sequential id** (1-based, newest first over the
 whole timeline). Ids stay stable no matter the `--limit` or `--reverse` flags,
 so you can use them later to reply to or expand a specific post.
+
+**Replies are threaded**: a `reply` is shown directly below the message it
+answers. A reply whose original message is not present in any followed or local
+timeline is hidden by default; pass `--show-orphans` to see it.
 
 By default post dates are rendered as `YYYY-mm-dd HH:MM:ss`. Pass a
 `strftime`-style format to change it:
@@ -163,6 +181,7 @@ Options:
 | `--user-only`          | Only show posts from your own timeline.                 |
 | `--reverse`            | Print oldest posts first.                               |
 | `--date-format <FMT>`  | `strftime`-style format for post dates. Overrides the config value. |
+| `--show-orphans`       | Keep replies whose original message is missing.         |
 
 ### 🌐 Global options
 

@@ -7,6 +7,7 @@
 //! * [`info`] — show details about the local timeline.
 //! * [`list`] — render the aggregated timeline.
 //! * [`post`] — publish a message (with optional attachments) on your timeline.
+//! * [`reply`] — post a reply to an existing message.
 //! * [`reset`] — discard any dirty files in a repository's timeline.
 //! * [`sync`] — pull new messages from your remote and followed users.
 //!
@@ -19,5 +20,6 @@ pub mod follow;
 pub mod info;
 pub mod list;
 pub mod post;
+pub mod reply;
 pub mod reset;
 pub mod sync;
