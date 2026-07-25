@@ -135,14 +135,18 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 
 ```console
 $ tl list
-2026-08-01 15:25:30         alice   post  hello world 🌍
-2026-08-01 15:20:00           bob   post  check out this cool trick
-2026-08-01 15:10:00         alice  follow follow https://example.com/bob/timeline.git
-2026-08-01 15:10:00         alice   post  first post!
+   1. 2026-08-01 15:25:30         alice   post  hello world 🌍
+   2. 2026-08-01 15:20:00           bob   post  check out this cool trick
+   3. 2026-08-01 15:10:00         alice  follow follow https://example.com/bob/timeline.git
+   4. 2026-08-01 15:10:00         alice   post  first post!
 ```
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, everything else is a `post`.
+
+Every post is prefixed with a **sequential id** (1-based, newest first over the
+whole timeline). Ids stay stable no matter the `--limit` or `--reverse` flags,
+so you can use them later to reply to or expand a specific post.
 
 By default post dates are rendered as `YYYY-mm-dd HH:MM:ss`. Pass a
 `strftime`-style format to change it:

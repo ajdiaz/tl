@@ -56,7 +56,8 @@ number of followed users.
 .SS list
 List posts from the active repository's timeline and the users it follows,
 newest first. Each message shows its type (\(lqpost\(rq or \(lqfollow\(rq),
-inferred from the commit subject.
+inferred from the commit subject, and is prefixed with a sequential id
+(1-based, newest first) that can be used later to reference the post.
 .TP
 .BI "\-\-limit " N
 Show at most N posts.

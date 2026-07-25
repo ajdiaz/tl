@@ -73,6 +73,12 @@
 //! default. Each message shows its type — `post` or `follow` — inferred from
 //! the commit subject (a `follow <url>` subject is a follow).
 //!
+//! Every post is prefixed with a sequential id (1-based, newest first, over
+//! the whole timeline including followed users). The ids are stable regardless
+//! of `--reverse` or `--limit`, so they can be passed to
+//! [`commands::list::find_by_id`] (or future reply/expand commands) to refer
+//! to a specific post.
+//!
 //! ```text
 //! tl list --limit 20
 //! ```

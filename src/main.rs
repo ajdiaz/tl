@@ -187,7 +187,8 @@ fn run() -> Result<()> {
                 commands::list::resolve_date_format(args.date_format.as_deref(), &config);
             for post in posts {
                 println!(
-                    "{}  {:>12}  {:>6}  {}",
+                    "{:>4}. {}  {:>12}  {:>6}  {}",
+                    post.id,
                     commands::list::format_date(&post.commit.date, &date_format),
                     post.source,
                     post.commit.kind(),

@@ -54,9 +54,11 @@ pub fn format_date(iso: &str, format: &str) -> String {
     }
 }
 
-/// A single rendered post with its origin label.
+/// A single rendered post with its origin label and a sequential id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Post {
+    /// Sequential id of the post in the timeline (1-based, newest first).
+    pub id: usize,
     /// Display name of the timeline the post comes from.
     pub source: String,
     /// The underlying commit.
@@ -64,6 +66,11 @@ pub struct Post {
 }
 
 /// Render a repository's timeline.
+///
+/// Each post is assigned a sequential id (1-based) in the canonical newest-first
+/// order, so the ids are stable regardless of `--reverse` or `--limit`. These
+/// ids can be passed to [`find_by_id`] (or future reply/expand commands) to
+/// refer to a specific post.
 ///
 /// # Arguments
 ///
@@ -98,8 +105,7 @@ pub fn run(
         .repo(repo)
         .with_context(|| format!("repository `{repo}` not found in the config"))?;
 
-    let mut posts = collect_posts(git, paths, repo_cfg, user_only, repo)?;
-    posts.sort_by(|a, b| b.commit.date.cmp(&a.commit.date));
+    let mut posts = ordered_posts(git, paths, repo_cfg, user_only, repo)?;
     if reverse {
         posts.reverse();
     }
@@ -109,7 +115,82 @@ pub fn run(
     Ok(posts)
 }
 
+/// Find a post by its sequential id, or `None` when no such post exists.
+///
+/// The id is the one printed by [`run`] (1-based, newest first, over the whole
+/// timeline including followed users). This lets future commands such as reply
+/// or expand reference a post by the number shown in `tl list`.
+///
+/// # Arguments
+///
+/// * `git` — the git backend to operate on.
+/// * `paths` — resolved filesystem layout.
+/// * `config` — configuration used to resolve display names.
+/// * `repo` — the name of the repository to search.
+/// * `id` — the sequential post id (1-based).
+///
+/// # Returns
+///
+/// The post with the given id, or `None` when not found.
+pub fn find_by_id(
+    git: &dyn Git,
+    paths: &Paths,
+    config: &Config,
+    repo: &str,
+    id: usize,
+) -> Result<Option<Post>> {
+    let timeline = paths.timeline(repo);
+    if !timeline.exists() {
+        bail!(
+            "no timeline found for repository `{repo}` at `{}`; run `tl create` first",
+            timeline.display()
+        );
+    }
+    let repo_cfg = config
+        .repo(repo)
+        .with_context(|| format!("repository `{repo}` not found in the config"))?;
+    Ok(ordered_posts(git, paths, repo_cfg, false, repo)?
+        .into_iter()
+        .find(|p| p.id == id))
+}
+
+/// Collect posts, sort them newest-first, and assign each a sequential 1-based
+/// id.
+///
+/// The ids are assigned over the full timeline (including followed users unless
+/// `user_only`), so they are stable regardless of `--reverse` or `--limit` and
+/// can be used to reference a post later.
+///
+/// # Arguments
+///
+/// * `git` — the git backend.
+/// * `paths` — resolved filesystem layout.
+/// * `repo_cfg` — the active repository's configuration.
+/// * `user_only` — when `true`, skip followed timelines.
+/// * `repo` — the repository name (used as the local source label).
+///
+/// # Returns
+///
+/// The posts, newest first, each carrying its sequential id.
+fn ordered_posts(
+    git: &dyn Git,
+    paths: &Paths,
+    repo_cfg: &crate::config::Repo,
+    user_only: bool,
+    repo: &str,
+) -> Result<Vec<Post>> {
+    let mut posts = collect_posts(git, paths, repo_cfg, user_only, repo)?;
+    posts.sort_by(|a, b| b.commit.date.cmp(&a.commit.date));
+    for (i, post) in posts.iter_mut().enumerate() {
+        post.id = i + 1;
+    }
+    Ok(posts)
+}
+
 /// Collect all posts from a repository's timeline and its followed users.
+///
+/// The sequential ids are left at `0`; [`ordered_posts`] assigns the real ids
+/// after sorting.
 ///
 /// # Arguments
 ///
@@ -132,6 +213,7 @@ fn collect_posts(
     let mut posts = Vec::new();
     for commit in git.log(&paths.timeline(repo))? {
         posts.push(Post {
+            id: 0,
             source: repo.to_string(),
             commit,
         });
@@ -147,6 +229,7 @@ fn collect_posts(
             let source = repo_cfg.display_name(&id);
             for commit in git.log(&dir)? {
                 posts.push(Post {
+                    id: 0,
                     source: source.clone(),
                     commit,
                 });
@@ -226,6 +309,42 @@ mod tests {
         let posts = run(&git, &paths, &config, "main", None, false, false).expect("run");
         assert!(posts[0].commit.date >= posts.last().unwrap().commit.date);
         assert!(posts.len() >= 4);
+    }
+
+    #[test]
+    fn list_ids_are_sequential() {
+        let (paths, config, _dir) = setup(vec!["https://u1.git"]);
+        let git = MockGit::with_commits(vec![commit("01", "a"), commit("02", "b")]);
+        let posts = run(&git, &paths, &config, "main", None, false, false).expect("run");
+        for (i, post) in posts.iter().enumerate() {
+            assert_eq!(post.id, i + 1);
+        }
+        assert_eq!(posts[0].id, 1);
+        assert_eq!(posts[posts.len() - 1].id, posts.len());
+    }
+
+    #[test]
+    fn find_by_id_returns_matching_post() {
+        let (paths, config, _dir) = setup(vec![]);
+        let git = MockGit::with_commits(vec![commit("01", "a"), commit("03", "c")]);
+        // The newest post (date 03) is id 1.
+        let post = find_by_id(&git, &paths, &config, "main", 1)
+            .expect("run")
+            .expect("post");
+        assert_eq!(post.commit.date, "2026-01-03T10:00:00+00:00");
+        let post = find_by_id(&git, &paths, &config, "main", 2)
+            .expect("run")
+            .expect("post");
+        assert_eq!(post.commit.date, "2026-01-01T10:00:00+00:00");
+    }
+
+    #[test]
+    fn find_by_id_returns_none_for_missing() {
+        let (paths, config, _dir) = setup(vec![]);
+        let git = MockGit::with_commits(vec![commit("01", "a")]);
+        assert!(find_by_id(&git, &paths, &config, "main", 99)
+            .expect("run")
+            .is_none());
     }
 
     #[test]

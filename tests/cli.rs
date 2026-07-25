@@ -119,6 +119,10 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("follow  follow"), "list was:\n{list}");
     assert!(list.contains("post  hello world"), "list was:\n{list}");
 
+    // Each post is prefixed with a sequential id usable to reference it later.
+    assert!(list.contains("1. "), "list was:\n{list}");
+    assert!(list.contains("2. "), "list was:\n{list}");
+
     // user-only list hides bob's posts.
     let mine = ok(&data, &config, &["list", "--user-only"]);
     assert!(mine.contains("hello world"));
