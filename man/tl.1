@@ -55,7 +55,8 @@ disk, the pull and push URLs, the SHA3 user id, the number of messages, and the
 number of followed users.
 .SS list
 List posts from the active repository's timeline and the users it follows,
-newest first.
+newest first. Each message shows its type (\(lqpost\(rq or \(lqfollow\(rq),
+inferred from the commit subject.
 .TP
 .BI "\-\-limit " N
 Show at most N posts.

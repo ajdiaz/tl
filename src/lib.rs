@@ -70,7 +70,8 @@
 //!
 //! Lists posts from the active repository's timeline and, unless `--user-only`
 //! is given, from every timeline it follows. Posts are sorted newest-first by
-//! default.
+//! default. Each message shows its type — `post` or `follow` — inferred from
+//! the commit subject (a `follow <url>` subject is a follow).
 //!
 //! ```text
 //! tl list --limit 20
@@ -145,6 +146,8 @@
 //!
 //! * User identity: SHA3-256 hex digest of the repository pull URL (64 chars).
 //! * Repository names are human-friendly aliases for the user id.
+//! * Message kinds: a commit subject starting with `follow ` is a [`git::PostKind::Follow`],
+//!   anything else is a [`git::PostKind::Post`].
 //! * Git log format for posts: `%H\x1f%an\x1f%aI\x1f%s` (commit, author, ISO
 //!   8601 date, subject).
 //!

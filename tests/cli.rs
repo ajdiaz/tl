@@ -114,6 +114,11 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("bob's first post"), "list was:\n{list}");
     assert!(list.contains("bob"), "list was:\n{list}");
 
+    // Each message carries a type: the follow commit is a "follow", the posts
+    // are "post".
+    assert!(list.contains("follow  follow"), "list was:\n{list}");
+    assert!(list.contains("post  hello world"), "list was:\n{list}");
+
     // user-only list hides bob's posts.
     let mine = ok(&data, &config, &["list", "--user-only"]);
     assert!(mine.contains("hello world"));

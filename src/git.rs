@@ -20,12 +20,53 @@
 //!   users.
 //! * `git ls-remote` — detect remotes with no commits yet.
 
+use std::fmt;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Result;
 use thiserror::Error;
+
+/// The kind of a message, inferred from the commit that carries it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PostKind {
+    /// A regular post written by the user.
+    Post,
+    /// A follow of another user's timeline (commit subject starts with `follow`).
+    Follow,
+}
+
+impl PostKind {
+    /// Infer the message kind from its commit subject.
+    ///
+    /// Follows are committed with a subject of the form `follow <url>`, so any
+    /// subject starting with `follow ` is a follow; everything else is a post.
+    ///
+    /// # Arguments
+    ///
+    /// * `message` — the commit subject.
+    ///
+    /// # Returns
+    ///
+    /// The inferred [`PostKind`].
+    pub fn from_message(message: &str) -> Self {
+        if message.starts_with("follow ") {
+            PostKind::Follow
+        } else {
+            PostKind::Post
+        }
+    }
+}
+
+impl fmt::Display for PostKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PostKind::Post => write!(f, "post"),
+            PostKind::Follow => write!(f, "follow"),
+        }
+    }
+}
 
 /// A single post in a timeline, i.e. one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +79,18 @@ pub struct Commit {
     pub date: String,
     /// Commit message subject (the post content).
     pub message: String,
+}
+
+impl Commit {
+    /// The kind of this message, inferred from the commit subject.
+    ///
+    /// # Returns
+    ///
+    /// [`PostKind::Follow`] when the subject starts with `follow `, otherwise
+    /// [`PostKind::Post`].
+    pub fn kind(&self) -> PostKind {
+        PostKind::from_message(&self.message)
+    }
 }
 
 /// Errors raised by the git backend.
@@ -441,6 +494,41 @@ mod tests {
     fn parse_log_skips_malformed_lines() {
         let raw = "h1\x1falice\n"; // only 2 fields
         assert!(parse_log(raw).is_empty());
+    }
+
+    #[test]
+    fn post_kind_infers_follow_from_subject() {
+        assert_eq!(
+            PostKind::from_message("follow https://example.com/bob.git"),
+            PostKind::Follow
+        );
+        assert_eq!(PostKind::from_message("hello world"), PostKind::Post);
+        assert_eq!(PostKind::from_message("followme"), PostKind::Post);
+        assert_eq!(PostKind::from_message(""), PostKind::Post);
+    }
+
+    #[test]
+    fn commit_kind_matches_subject() {
+        let follow = Commit {
+            hash: "h1".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: "follow https://x.git".into(),
+        };
+        let post = Commit {
+            hash: "h2".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: "a normal post".into(),
+        };
+        assert_eq!(follow.kind(), PostKind::Follow);
+        assert_eq!(post.kind(), PostKind::Post);
+    }
+
+    #[test]
+    fn post_kind_displays() {
+        assert_eq!(PostKind::Post.to_string(), "post");
+        assert_eq!(PostKind::Follow.to_string(), "follow");
     }
 
     #[test]
