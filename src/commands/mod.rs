@@ -7,6 +7,7 @@
 //! * [`info`] — show details about the local timeline.
 //! * [`list`] — render the aggregated timeline.
 //! * [`post`] — publish a message (with optional attachments) on your timeline.
+//! * [`reset`] — discard any dirty files in a repository's timeline.
 //! * [`sync`] — pull new messages from your remote and followed users.
 //!
 //! Commands depend only on the [`crate::git::Git`] trait, the resolved
@@ -18,4 +19,5 @@ pub mod follow;
 pub mod info;
 pub mod list;
 pub mod post;
+pub mod reset;
 pub mod sync;

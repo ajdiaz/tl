@@ -575,3 +575,53 @@ fn follow_empty_repo_fails_and_leaves_timeline_clean() {
         "timeline is dirty after retry"
     );
 }
+
+#[test]
+fn reset_removes_dirty_files() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "q"],
+    );
+    let timeline = default_timeline(&data);
+
+    // Make a committed change and then dirty the working tree.
+    git(&timeline, &["commit", "--allow-empty", "-m", "clean post"]);
+    std::fs::write(timeline.join("dirty.txt"), "oops").expect("write");
+    git(&timeline, &["add", "dirty.txt"]);
+
+    // Confirm the tree is dirty before resetting.
+    assert_ne!(
+        git(&timeline, &["status", "--short"]),
+        "",
+        "tree should be dirty"
+    );
+
+    let out = ok(&data, &config, &["reset"]);
+    assert!(out.contains("reset"), "reset was:\n{out}");
+
+    // After reset the working tree is clean again.
+    assert_eq!(
+        git(&timeline, &["status", "--short"]),
+        "",
+        "tree still dirty"
+    );
+    assert!(
+        !timeline.join("dirty.txt").exists(),
+        "dirty.txt should be gone"
+    );
+}
+
+#[test]
+fn reset_requires_create() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["reset"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
+}

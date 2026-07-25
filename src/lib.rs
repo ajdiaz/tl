@@ -103,6 +103,19 @@
 //! * `<MESSAGE>` — the post content (the commit message, required).
 //! * `--attach <FILE>` — a file to attach to the post; may be repeated.
 //!
+//! ### `reset`
+//!
+//! Discards any dirty files in the active repository's timeline by running
+//! `git reset --hard`, resetting the index and working tree to the last commit.
+//! Use it to recover from a partially applied follow or other uncommitted
+//! changes.
+//!
+//! ```text
+//! tl reset
+//! ```
+//!
+//! `reset` has no options of its own.
+//!
 //! ### `sync`
 //!
 //! Updates the active repository's timeline with new messages. First it pulls

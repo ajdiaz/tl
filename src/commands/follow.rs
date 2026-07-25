@@ -206,6 +206,9 @@ mod tests {
             fn commit(&self, _p: &std::path::Path, _m: &str) -> Result<(), crate::git::GitError> {
                 Ok(())
             }
+            fn reset_hard(&self, _p: &std::path::Path) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
             fn add(
                 &self,
                 _p: &std::path::Path,

@@ -14,6 +14,7 @@
 //!   print the timeline, formatting post dates with `FMT` (strftime-style).
 //! * `tl post <MESSAGE> [--attach <FILE>]...` — publish a post, optionally
 //!   attaching files that are committed together with the message.
+//! * `tl reset` — discard any dirty files in a repository's timeline.
 //! * `tl sync` — pull new messages from your remote and followed users.
 //!
 //! # Global options
@@ -68,6 +69,8 @@ enum Command {
     List(ListArgs),
     /// Publish a new post on your timeline.
     Post(PostArgs),
+    /// Discard any dirty files in a repository's timeline.
+    Reset,
     /// Update your local timeline with new messages from your remote and the
     /// users you follow.
     Sync,
@@ -196,6 +199,10 @@ fn run() -> Result<()> {
         Command::Post(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             commands::post::run(&git, &paths, &repo, &args.message, &args.attach)
+        }
+        Command::Reset => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::reset::run(&git, &paths, &repo)
         }
         Command::Sync => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;

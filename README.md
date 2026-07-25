@@ -93,6 +93,17 @@ posted: check this out
 Attachments are copied into `ATTACH/<post>/` inside your timeline, so the post
 carries its own content — a commit with the message and the files.
 
+### ♻️ Reset your timeline
+
+```console
+$ tl reset
+timeline `default` reset
+```
+
+Runs `git reset --hard` to discard any dirty files and reset the working tree
+and index to the last commit. Handy after a follow leaves the timeline in an
+inconsistent state.
+
 ### 🔄 Sync your timeline
 
 ```console

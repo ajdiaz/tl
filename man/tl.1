@@ -84,6 +84,10 @@ The post content (the commit message). Required.
 Copy a file into the post and commit it together with the message. May be
 repeated. Files are stored under
 .BR ATTACH/<post>/ .
+.SS reset
+Discard any dirty files in the active repository's timeline by running
+.BR "git reset --hard" ,
+resetting the index and working tree to the last commit.
 .SS sync
 Update the active repository's timeline with new messages. First pulls new
 commits from the repository's pull URL, then runs

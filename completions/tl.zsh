@@ -8,6 +8,7 @@ _tl() {
         'info:Show details about a repository timeline'
         'list:List posts from a repository timeline'
         'post:Publish a new post on your timeline'
+        'reset:Discard dirty files in a repository timeline'
         'sync:Update your local timeline with new messages'
     )
 
@@ -51,6 +52,10 @@ _tl() {
                         '--attach[File to attach to the post]:file:_files' \
                         '--help[Print help information]' \
                         '1:message:'
+                    ;;
+                reset)
+                    _arguments \
+                        '--help[Print help information]'
                     ;;
                 sync)
                     _arguments \

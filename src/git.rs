@@ -130,6 +130,10 @@ pub trait Git {
     /// Uses `--allow-empty` so posts without attachments still produce a commit.
     fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError>;
 
+    /// Discard all uncommitted changes in the repository at `dir`, resetting
+    /// the working tree and index to the last commit.
+    fn reset_hard(&self, dir: &Path) -> Result<(), GitError>;
+
     /// Enumerate the commits of the repository at `dir`, newest first.
     fn log(&self, dir: &Path) -> Result<Vec<Commit>, GitError>;
 
@@ -261,6 +265,11 @@ impl Git for SystemGit {
 
     fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError> {
         self.run(dir, &["commit", "--allow-empty", "-m", message])?;
+        Ok(())
+    }
+
+    fn reset_hard(&self, dir: &Path) -> Result<(), GitError> {
+        self.run(dir, &["reset", "--hard"])?;
         Ok(())
     }
 
@@ -425,6 +434,14 @@ impl Git for MockGit {
         Ok(())
     }
 
+    fn reset_hard(&self, dir: &Path) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("reset_hard:{}", dir.display()));
+        Ok(())
+    }
+
     fn log(&self, _dir: &Path) -> Result<Vec<Commit>, GitError> {
         Ok(self.commits.lock().unwrap().clone())
     }
@@ -555,6 +572,7 @@ mod tests {
         mock.pull(Path::new("/tmp/repo"), "https://pull.git")
             .unwrap();
         mock.submodule_update(Path::new("/tmp/repo")).unwrap();
+        mock.reset_hard(Path::new("/tmp/repo")).unwrap();
         assert_eq!(
             mock.calls(),
             vec![
@@ -567,6 +585,7 @@ mod tests {
                 "remote_has_head:https://x.git",
                 "pull:/tmp/repo:https://pull.git",
                 "submodule_update:/tmp/repo",
+                "reset_hard:/tmp/repo",
             ]
         );
     }
