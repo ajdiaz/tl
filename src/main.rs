@@ -126,6 +126,17 @@ struct ListArgs {
     /// Keep replies whose original post is not present in any timeline.
     #[arg(long)]
     show_orphans: bool,
+    /// Output format for the timeline: `table` (default) or `json`.
+    #[arg(long, value_enum)]
+    format: Option<ListFormat>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum ListFormat {
+    /// Human-readable table (the default).
+    Table,
+    /// JSON array of posts.
+    Json,
 }
 
 #[derive(Debug, Args)]
@@ -217,15 +228,26 @@ fn run() -> Result<ExitCode> {
             let posts = commands::list::run(&git, &paths, &config, &repo, options)?;
             let date_format =
                 commands::list::resolve_date_format(args.date_format.as_deref(), &config);
-            for post in posts {
-                println!(
-                    "{:>4}. {}  {:>12}  {:>6}  {}",
-                    post.id,
-                    commands::list::format_date(&post.commit.date, &date_format),
-                    post.source,
-                    post.commit.kind(),
-                    post.commit.display_message()
-                );
+            match args.format.unwrap_or(ListFormat::Table) {
+                ListFormat::Table => {
+                    for post in posts {
+                        println!(
+                            "{:>4}. {}  {:>12}  {:>6}  {}",
+                            post.id,
+                            commands::list::format_date(&post.commit.date, &date_format),
+                            post.source,
+                            post.commit.kind(),
+                            post.commit.display_message()
+                        );
+                    }
+                }
+                ListFormat::Json => {
+                    let items: Vec<commands::list::JsonPost> = posts
+                        .into_iter()
+                        .map(|p| commands::list::JsonPost::from_post(p, &date_format))
+                        .collect();
+                    println!("{}", serde_json::to_string(&items)?);
+                }
             }
             Ok(ExitCode::SUCCESS)
         }

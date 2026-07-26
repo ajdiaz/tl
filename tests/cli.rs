@@ -812,3 +812,30 @@ fn git_command_requires_create() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
 }
+
+#[test]
+fn list_json_format_serializes_posts() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "json me"]);
+
+    let out = ok(&data, &config, &["list", "--format", "json"]);
+    let value: serde_json::Value = serde_json::from_str(out.trim()).expect("valid json");
+    let posts = value.as_array().expect("array");
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0]["kind"], "post");
+    assert_eq!(posts[0]["message"], "json me");
+    assert_eq!(posts[0]["id"], 1);
+    assert!(posts[0].get("parent_id").is_none());
+
+    // The default format stays the table.
+    let table = ok(&data, &config, &["list"]);
+    assert!(table.contains("json me"));
+    assert!(!table.trim_start().starts_with('['));
+}

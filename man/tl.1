@@ -93,6 +93,11 @@ value from the configuration file. Defaults to
 .TP
 .B \-\-show\-orphans
 Keep replies whose original message is not present in any timeline.
+.TP
+.BI "\-\-format " FORMAT
+Output format: \(lqtable\(rq (default) or \(lqjson\(rq. JSON emits an array of
+posts with id, source, kind, date, message, message_id, and (for replies)
+parent_id.
 .SS post
 Publish a new post on the active repository's timeline by creating a commit
 whose subject is the message.

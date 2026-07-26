@@ -78,6 +78,61 @@ impl Post {
     }
 }
 
+/// A post serialized as JSON for the `--format json` output.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct JsonPost {
+    /// Sequential id of the post in the timeline.
+    pub id: usize,
+    /// Display name of the timeline the post comes from.
+    pub source: String,
+    /// The message kind: `post`, `follow` or `reply`.
+    pub kind: &'static str,
+    /// The date, formatted with the effective date format.
+    pub date: String,
+    /// The message text (replies hide their parent link).
+    pub message: String,
+    /// The unique message id of the post.
+    pub message_id: String,
+    /// For replies, the id of the post being answered; absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+impl JsonPost {
+    /// Build the JSON form of a post.
+    ///
+    /// # Arguments
+    ///
+    /// * `post` — the rendered post.
+    /// * `date_format` — the `strftime` format used to render the date.
+    ///
+    /// # Returns
+    ///
+    /// The JSON-serializable post.
+    pub fn from_post(post: Post, date_format: &str) -> Self {
+        let message_id = post.message_id();
+        let kind = match post.commit.kind() {
+            crate::git::PostKind::Post => "post",
+            crate::git::PostKind::Follow => "follow",
+            crate::git::PostKind::Reply => "reply",
+        };
+        let parent_id = if kind == "reply" {
+            crate::git::reply_parent_id(&post.commit.message).map(str::to_string)
+        } else {
+            None
+        };
+        Self {
+            id: post.id,
+            source: post.source,
+            kind,
+            date: format_date(&post.commit.date, date_format),
+            message: post.commit.display_message().to_string(),
+            message_id,
+            parent_id,
+        }
+    }
+}
+
 /// Options that shape how a timeline is rendered.
 #[derive(Debug, Clone, Default)]
 pub struct ListOptions {
@@ -481,7 +536,7 @@ mod tests {
 
     fn reply_to(day: &str, hash: &str, url: &str, parent: &str, text: &str) -> Post {
         let parent_id = crate::git::message_id(url, parent);
-        let subject = format!("{} {parent_id} {text}", crate::git::REPLY_PREFIX);
+        let subject = format!("{}{parent_id} {text}", crate::git::REPLY_PREFIX);
         post(day, hash, url, &subject)
     }
 
@@ -529,6 +584,38 @@ mod tests {
         assert_eq!(posts[0].commit.hash, "orig");
         assert_eq!(posts[1].commit.hash, "r1");
         assert_eq!(posts[2].commit.hash, "r2");
+    }
+
+    #[test]
+    fn json_post_serializes_post_fields() {
+        let url = "https://example.com/a.git";
+        let mut p = post("01", "abc", url, "hello world");
+        p.id = 7;
+        let json = JsonPost::from_post(p.clone(), DEFAULT_DATE_FORMAT);
+        assert_eq!(json.id, 7);
+        assert_eq!(json.source, "main");
+        assert_eq!(json.kind, "post");
+        assert_eq!(json.date, "2026-01-01 10:00:00");
+        assert_eq!(json.message, "hello world");
+        assert_eq!(json.message_id, crate::git::message_id(url, "abc"));
+        assert_eq!(json.parent_id, None);
+
+        let value = serde_json::to_value(&json).expect("serialize");
+        assert_eq!(value["kind"], "post");
+        assert!(value.get("parent_id").is_none());
+    }
+
+    #[test]
+    fn json_post_exposes_reply_parent() {
+        let url = "https://example.com/a.git";
+        let p = reply_to("02", "rep", url, "abc", "nice one");
+        let json = JsonPost::from_post(p, DEFAULT_DATE_FORMAT);
+        assert_eq!(json.kind, "reply");
+        assert_eq!(json.message, "nice one");
+        assert_eq!(
+            json.parent_id.as_deref(),
+            Some(crate::git::message_id(url, "abc").as_str())
+        );
     }
 
     #[test]

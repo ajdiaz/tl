@@ -53,6 +53,7 @@ _tl() {
                         '--reverse[Print oldest posts first]' \
                         '--date-format[strftime-style format for post dates]:format:' \
                         '--show-orphans[Keep replies whose original message is missing]' \
+                        '--format[Output format]:format:(table json)' \
                         '--help[Print help information]'
                     ;;
                 post)

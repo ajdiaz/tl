@@ -115,6 +115,9 @@
 //!   file under `[list] date_format` it is used unless this flag is given, in
 //!   which case the flag always wins.
 //! * `--show-orphans` — keep replies whose original message is missing.
+//! * `--format <FMT>` — output format: `table` (default) or `json`. JSON
+//!   emits an array of posts with `id`, `source`, `kind`, `date`, `message`,
+//!   `message_id`, and (for replies) `parent_id`.
 //!
 //! ### `post`
 //!

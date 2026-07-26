@@ -20,3 +20,4 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l user-only -d 'Only show 
 complete -c tl -n '__fish_seen_subcommand_from list' -l reverse -d 'Print oldest posts first'
 complete -c tl -n '__fish_seen_subcommand_from list' -l date-format -r -d 'strftime-style format for post dates'
 complete -c tl -n '__fish_seen_subcommand_from list' -l show-orphans -d 'Keep replies whose original message is missing'
+complete -c tl -n '__fish_seen_subcommand_from list' -l format -r -a 'table json' -d 'Output format'

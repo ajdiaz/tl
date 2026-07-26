@@ -198,6 +198,17 @@ Options:
 | `--reverse`            | Print oldest posts first.                               |
 | `--date-format <FMT>`  | `strftime`-style format for post dates. Overrides the config value. |
 | `--show-orphans`       | Keep replies whose original message is missing.         |
+| `--format <FMT>`       | Output format: `table` (default) or `json`.             |
+
+Ask for the timeline as JSON for scripting:
+
+```console
+$ tl list --format json
+[{"id":1,"source":"alice","kind":"post","date":"2026-08-01 15:25:30","message":"hello world","message_id":"1267de09...:2f34bb8"}]
+```
+
+Each JSON post carries `id`, `source`, `kind`, `date`, `message`,
+`message_id`, and (for replies) `parent_id`.
 
 ### 🌐 Global options
 
