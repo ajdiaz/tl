@@ -115,6 +115,31 @@ pub fn reply_parent_id(subject: &str) -> Option<&str> {
     rest.split_whitespace().next()
 }
 
+/// Extract the visible text of a reply, without the `reply <id>` link prefix.
+///
+/// A reply subject has the form `reply <id> <text>`. The link part
+/// (`<id>`, the `sha3:<commit>` parent reference) is used for threading only,
+/// so this returns everything after it for display.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The reply text, or `None` when the subject is not a reply.
+pub fn reply_text(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(REPLY_PREFIX)?;
+    if rest.is_empty() {
+        return None;
+    }
+    match rest.find(char::is_whitespace) {
+        Some(id_end) => Some(rest[id_end..].trim()),
+        // `reply <id>` with no text: the whole subject is the link prefix.
+        None => Some(""),
+    }
+}
+
 /// A single post in a timeline, i.e. one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
@@ -138,6 +163,20 @@ impl Commit {
     /// [`PostKind::Post`].
     pub fn kind(&self) -> PostKind {
         PostKind::from_message(&self.message)
+    }
+
+    /// The message text to show in `tl list`.
+    ///
+    /// For replies the `reply <id>` link prefix (the `sha3:<commit>` parent
+    /// reference) is hidden — it is only used to build the thread — so this
+    /// returns just the reply text. For every other kind the full subject is
+    /// returned.
+    ///
+    /// # Returns
+    ///
+    /// The display text of the message.
+    pub fn display_message(&self) -> &str {
+        reply_text(&self.message).unwrap_or(&self.message)
     }
 }
 
@@ -638,6 +677,35 @@ mod tests {
         );
         assert_eq!(reply_parent_id("hello world"), None);
         assert_eq!(reply_parent_id("reply "), None);
+    }
+
+    #[test]
+    fn reply_text_strips_link_prefix() {
+        let id = message_id("https://example.com/a.git", "abc123");
+        let subject = format!("{REPLY_PREFIX}{id} thanks, great point!");
+        assert_eq!(reply_text(&subject), Some("thanks, great point!"));
+        assert_eq!(reply_text("hello world"), None);
+        assert_eq!(reply_text("reply "), None);
+        assert_eq!(reply_text(&format!("{REPLY_PREFIX}{id}")), Some(""));
+    }
+
+    #[test]
+    fn display_message_hides_reply_link() {
+        let id = message_id("https://example.com/a.git", "abc123");
+        let reply = Commit {
+            hash: "h3".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: format!("{REPLY_PREFIX}{id} nice one"),
+        };
+        let post = Commit {
+            hash: "h2".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: "a normal post".into(),
+        };
+        assert_eq!(reply.display_message(), "nice one");
+        assert_eq!(post.display_message(), "a normal post");
     }
 
     #[test]

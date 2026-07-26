@@ -648,11 +648,12 @@ fn reply_is_threaded_under_parent() {
     let out = ok(&data, &config, &["reply", "1", "great answer"]);
     assert!(out.contains("replied to"), "reply was:\n{out}");
 
-    // The reply is threaded directly below the parent and carries the reply
-    // kind with the parent message id in its subject.
+    // The reply is threaded directly below the parent and shown with the
+    // "reply" kind. The parent message id (the sha3:commit link) is hidden
+    // from the display, so only the reply text is shown.
     let list = ok(&data, &config, &["list"]);
     assert!(list.contains("original question"), "list was:\n{list}");
-    assert!(list.contains("reply  reply "), "list was:\n{list}");
+    assert!(list.contains("reply  great answer"), "list was:\n{list}");
     assert!(list.contains("great answer"), "list was:\n{list}");
     let orig_pos = list.find("original question").expect("parent in list");
     let reply_pos = list.find("great answer").expect("reply in list");
@@ -661,11 +662,17 @@ fn reply_is_threaded_under_parent() {
         "reply must come after parent:\n{list}"
     );
 
-    // The parent message id appears in the reply subject and is consistent.
+    // The parent message id is kept in the raw commit subject (used for
+    // threading) even though it is not printed by `tl list`.
     let me_url = "https://me.git";
     let orig_hash = git(&timeline, &["rev-parse", "HEAD~1"]).trim().to_string();
     let parent_id = format!("{}:{orig_hash}", tl::ids::user_id(me_url));
-    assert!(list.contains(&parent_id), "list was:\n{list}");
+    let raw_subject = git(&timeline, &["log", "--format=%s", "-1"]);
+    assert!(
+        raw_subject.contains(&parent_id),
+        "subject was:\n{raw_subject}"
+    );
+    assert!(!list.contains(&parent_id), "link must be hidden:\n{list}");
 }
 
 #[test]

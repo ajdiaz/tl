@@ -224,7 +224,7 @@ fn run() -> Result<ExitCode> {
                     commands::list::format_date(&post.commit.date, &date_format),
                     post.source,
                     post.commit.kind(),
-                    post.commit.message
+                    post.commit.display_message()
                 );
             }
             Ok(ExitCode::SUCCESS)

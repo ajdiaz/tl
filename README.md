@@ -162,7 +162,7 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 ```console
 $ tl list
    1. 2026-08-01 15:25:30         alice   post  hello world 🌍
-   2. 2026-08-01 15:20:00           bob  reply  reply 7e047ff8...:35880afb... nice one
+   2. 2026-08-01 15:20:00           bob  reply  nice one
    3. 2026-08-01 15:10:00         alice  follow follow https://example.com/bob/timeline.git
    4. 2026-08-01 15:10:00         alice   post  first post!
 ```
@@ -174,6 +174,9 @@ a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
 Every post is prefixed with a **sequential id** (1-based, newest first over the
 whole timeline). Ids stay stable no matter the `--limit` or `--reverse` flags,
 so you can use them later to reply to or expand a specific post.
+
+Replies show only their text: the `reply <sha3>:<commit>` link that identifies
+the parent is hidden from the output and used only to build the thread.
 
 **Replies are threaded**: a `reply` is shown directly below the message it
 answers. A reply whose original message is not present in any followed or local

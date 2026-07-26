@@ -95,7 +95,9 @@
 //! [`commands::list::find_by_id`] or the `reply` command to refer to a
 //! specific post.
 //!
-//! Replies are threaded directly below the message they answer. A reply whose
+//! Replies are threaded directly below the message they answer. The
+//! `reply <sha3>:<commit>` link prefix is hidden from the output and used only
+//! to build the thread, so replies display just their text. A reply whose
 //! original message is not present in any local or followed timeline is
 //! dropped unless `--show-orphans` is given.
 //!
@@ -136,7 +138,7 @@
 //! id. The reply's commit subject is `reply <parent-id> <text>`, where
 //! `<parent-id>` is the unique id of the message being answered —
 //! `sha3(repo_url):<commit>` — so that `tl list` can thread the reply directly
-//! under its parent.
+//! under its parent. The link prefix is hidden when the reply is displayed.
 //!
 //! ```text
 //! tl reply 3 "thanks, that clears it up"
