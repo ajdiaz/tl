@@ -118,6 +118,10 @@
 //! * `--format <FMT>` — output format: `table` (default) or `json`. JSON
 //!   emits an array of posts with `id`, `source`, `kind`, `date`, `message`,
 //!   `message_id`, and (for replies) `parent_id`.
+//! * `--fields <FIELDS>` — comma-separated columns for the table output.
+//!   Defaults to `id,date,user,kind,message`; additional fields include
+//!   `account` (SHA3 user id), `commit` (commit hash), `repo` (pull URL),
+//!   `message_id` and `parent`.
 //!
 //! ### `post`
 //!

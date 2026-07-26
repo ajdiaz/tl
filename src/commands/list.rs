@@ -78,6 +78,128 @@ impl Post {
     }
 }
 
+/// A selectable column of the `tl list` table output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// Sequential id (1-based, newest first).
+    Id,
+    /// Formatted post date.
+    Date,
+    /// Display name of the timeline the post comes from.
+    User,
+    /// Message kind: `post`, `follow` or `reply`.
+    Kind,
+    /// The message text (replies hide their parent link).
+    Message,
+    /// The SHA3 user id of the repository (digest of its pull URL).
+    Account,
+    /// Full commit hash.
+    Commit,
+    /// The pull URL of the repository the post lives in.
+    Repo,
+    /// The unique message id: `sha3(repo_url):commit`.
+    MessageId,
+    /// For replies, the id of the post being answered.
+    Parent,
+}
+
+impl Field {
+    /// The default set of fields printed by `tl list`.
+    ///
+    /// # Returns
+    ///
+    /// The default columns: id, date, user, kind and message.
+    pub fn defaults() -> Vec<Field> {
+        vec![
+            Field::Id,
+            Field::Date,
+            Field::User,
+            Field::Kind,
+            Field::Message,
+        ]
+    }
+
+    /// Parse a comma-separated field list, e.g. `id,date,user,kind,message`.
+    ///
+    /// Unknown names yield an error listing the valid ones.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` — the comma-separated field names.
+    ///
+    /// # Returns
+    ///
+    /// The parsed fields.
+    pub fn parse(spec: &str) -> Result<Vec<Field>> {
+        spec.split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|name| match name {
+                "id" => Ok(Field::Id),
+                "date" => Ok(Field::Date),
+                "user" => Ok(Field::User),
+                "kind" => Ok(Field::Kind),
+                "message" => Ok(Field::Message),
+                "account" => Ok(Field::Account),
+                "commit" => Ok(Field::Commit),
+                "repo" => Ok(Field::Repo),
+                "message_id" => Ok(Field::MessageId),
+                "parent" => Ok(Field::Parent),
+                other => Err(anyhow::anyhow!(
+                    "unknown field `{other}` (valid: id, date, user, kind, message, account, commit, repo, message_id, parent)"
+                )),
+            })
+            .collect()
+    }
+
+    /// Render one column value for a post.
+    ///
+    /// # Arguments
+    ///
+    /// * `self` — the field to render.
+    /// * `post` — the post to read the value from.
+    /// * `date_format` — the `strftime` format used for [`Field::Date`].
+    ///
+    /// # Returns
+    ///
+    /// The rendered value.
+    pub fn render(&self, post: &Post, date_format: &str) -> String {
+        match self {
+            Field::Id => format!("{}.", post.id),
+            Field::Date => format_date(&post.commit.date, date_format),
+            Field::User => post.source.clone(),
+            Field::Kind => post.commit.kind().to_string(),
+            Field::Message => post.commit.display_message().to_string(),
+            Field::Account => crate::ids::user_id(&post.repo_url),
+            Field::Commit => post.commit.hash.clone(),
+            Field::Repo => post.repo_url.clone(),
+            Field::MessageId => post.message_id(),
+            Field::Parent => crate::git::reply_parent_id(&post.commit.message)
+                .unwrap_or_default()
+                .to_string(),
+        }
+    }
+}
+
+/// Render a post as a table row using the given fields.
+///
+/// # Arguments
+///
+/// * `post` — the post to render.
+/// * `date_format` — the `strftime` format used for the date field.
+/// * `fields` — the columns to print, in order.
+///
+/// # Returns
+///
+/// The rendered table row.
+pub fn render_row(post: &Post, date_format: &str, fields: &[Field]) -> String {
+    fields
+        .iter()
+        .map(|f| f.render(post, date_format))
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
 /// A post serialized as JSON for the `--format json` output.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct JsonPost {
@@ -615,6 +737,71 @@ mod tests {
         assert_eq!(
             json.parent_id.as_deref(),
             Some(crate::git::message_id(url, "abc").as_str())
+        );
+    }
+
+    #[test]
+    fn field_parse_accepts_valid_names() {
+        let fields =
+            Field::parse("id,date,user,kind,message,account,commit,repo,message_id,parent")
+                .expect("parse");
+        assert_eq!(fields.len(), 10);
+        assert_eq!(fields[0], Field::Id);
+        assert_eq!(fields[8], Field::MessageId);
+        assert_eq!(fields[9], Field::Parent);
+    }
+
+    #[test]
+    fn field_parse_handles_whitespace() {
+        let fields = Field::parse(" id , message , commit ").expect("parse");
+        assert_eq!(fields, vec![Field::Id, Field::Message, Field::Commit]);
+    }
+
+    #[test]
+    fn field_parse_rejects_unknown() {
+        let err = Field::parse("id,bogus").unwrap_err();
+        assert!(err.to_string().contains("unknown field"));
+    }
+
+    #[test]
+    fn render_row_defaults_match_table() {
+        let url = "https://example.com/a.git";
+        let mut p = post("01", "abc", url, "hello world");
+        p.id = 3;
+        let row = render_row(&p, DEFAULT_DATE_FORMAT, &Field::defaults());
+        assert_eq!(row, "3.  2026-01-01 10:00:00  main  post  hello world");
+    }
+
+    #[test]
+    fn render_row_shows_extra_fields() {
+        let url = "https://example.com/a.git";
+        let mut p = post("01", "abc123", url, "hi");
+        p.id = 1;
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &Field::parse("id,account,commit,repo,message_id").expect("parse"),
+        );
+        let account = crate::ids::user_id(url);
+        let expected = format!(
+            "1.  {account}  abc123  {url}  {}",
+            crate::git::message_id(url, "abc123")
+        );
+        assert_eq!(row, expected);
+    }
+
+    #[test]
+    fn render_row_shows_reply_parent() {
+        let url = "https://example.com/a.git";
+        let p = reply_to("02", "rep", url, "abc", "nice one");
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &Field::parse("kind,message,parent").expect("parse"),
+        );
+        assert_eq!(
+            row,
+            format!("reply  nice one  {}", crate::git::message_id(url, "abc"))
         );
     }
 

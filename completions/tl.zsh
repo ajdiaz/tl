@@ -54,6 +54,7 @@ _tl() {
                         '--date-format[strftime-style format for post dates]:format:' \
                         '--show-orphans[Keep replies whose original message is missing]' \
                         '--format[Output format]:format:(table json)' \
+                        '--fields[Comma-separated columns for the table]:fields:' \
                         '--help[Print help information]'
                     ;;
                 post)

@@ -199,6 +199,7 @@ Options:
 | `--date-format <FMT>`  | `strftime`-style format for post dates. Overrides the config value. |
 | `--show-orphans`       | Keep replies whose original message is missing.         |
 | `--format <FMT>`       | Output format: `table` (default) or `json`.             |
+| `--fields <FIELDS>`    | Comma-separated columns for the table output.           |
 
 Ask for the timeline as JSON for scripting:
 
@@ -209,6 +210,17 @@ $ tl list --format json
 
 Each JSON post carries `id`, `source`, `kind`, `date`, `message`,
 `message_id`, and (for replies) `parent_id`.
+
+Pick the columns you want in the table:
+
+```console
+$ tl list --fields id,kind,message
+1.  post  hello world
+```
+
+Available fields: `id`, `date`, `user`, `kind`, `message` (the default set),
+plus `account` (SHA3 user id), `commit` (commit hash), `repo` (pull URL),
+`message_id`, and `parent` (the id of the post a reply answers).
 
 ### 🌐 Global options
 

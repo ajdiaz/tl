@@ -21,3 +21,4 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l reverse -d 'Print oldest
 complete -c tl -n '__fish_seen_subcommand_from list' -l date-format -r -d 'strftime-style format for post dates'
 complete -c tl -n '__fish_seen_subcommand_from list' -l show-orphans -d 'Keep replies whose original message is missing'
 complete -c tl -n '__fish_seen_subcommand_from list' -l format -r -a 'table json' -d 'Output format'
+complete -c tl -n '__fish_seen_subcommand_from list' -l fields -r -d 'Comma-separated columns for the table'

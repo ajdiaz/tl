@@ -129,6 +129,10 @@ struct ListArgs {
     /// Output format for the timeline: `table` (default) or `json`.
     #[arg(long, value_enum)]
     format: Option<ListFormat>,
+    /// Comma-separated fields to print in the table, e.g.
+    /// `id,date,user,kind,message,account,commit`.
+    #[arg(long)]
+    fields: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -230,14 +234,14 @@ fn run() -> Result<ExitCode> {
                 commands::list::resolve_date_format(args.date_format.as_deref(), &config);
             match args.format.unwrap_or(ListFormat::Table) {
                 ListFormat::Table => {
-                    for post in posts {
+                    let fields = match args.fields.as_deref() {
+                        Some(spec) => commands::list::Field::parse(spec)?,
+                        None => commands::list::Field::defaults(),
+                    };
+                    for post in &posts {
                         println!(
-                            "{:>4}. {}  {:>12}  {:>6}  {}",
-                            post.id,
-                            commands::list::format_date(&post.commit.date, &date_format),
-                            post.source,
-                            post.commit.kind(),
-                            post.commit.display_message()
+                            "{}",
+                            commands::list::render_row(post, &date_format, &fields)
                         );
                     }
                 }

@@ -839,3 +839,43 @@ fn list_json_format_serializes_posts() {
     assert!(table.contains("json me"));
     assert!(!table.trim_start().starts_with('['));
 }
+
+#[test]
+fn list_fields_select_columns() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "https://me.git", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "field post"]);
+
+    // The default table shows id, date, user, kind and message.
+    let default = ok(&data, &config, &["list"]);
+    assert!(default.contains("1."), "default:\n{default}");
+    assert!(default.contains("post  field post"), "default:\n{default}");
+
+    // Custom fields restrict the printed columns.
+    let custom = ok(&data, &config, &["list", "--fields", "id,kind,message"]);
+    assert!(custom.contains("1.  post  field post"), "custom:\n{custom}");
+    assert!(
+        !custom.contains("https://me.git"),
+        "custom leaked repo:\n{custom}"
+    );
+
+    // Extra fields like the account id and commit are available.
+    let account = tl::ids::user_id("https://me.git");
+    let extra = ok(&data, &config, &["list", "--fields", "id,account,commit"]);
+    assert!(extra.contains(&account), "extra:\n{extra}");
+    assert!(
+        !extra.contains("field post"),
+        "extra leaked message:\n{extra}"
+    );
+
+    // An unknown field is rejected.
+    let out = tl(&data, &config, &["list", "--fields", "id,bogus"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown field"));
+}
