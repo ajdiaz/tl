@@ -44,6 +44,21 @@
 //! under `FOLLOW/<sha3-of-url>` inside the active repository's timeline, and
 //! records the follow as a commit in the timeline.
 //!
+//! ### `git`
+//!
+//! Runs raw `git` commands inside the active repository's timeline, so
+//! `tl git log --oneline` behaves like `cd <timeline> && git log --oneline`.
+//! The output and exit code of `git` are propagated unchanged, which is useful
+//! for inspecting or repairing the underlying repository.
+//!
+//! ```text
+//! tl git log --oneline
+//! ```
+//!
+//! Options:
+//!
+//! * `<ARGS>...` — the raw arguments passed through to `git`.
+//!
 //! ```text
 //! tl follow https://git.example.com/u/bob.git --alias bob
 //! ```

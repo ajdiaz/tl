@@ -5,6 +5,7 @@ _tl() {
     commands=(
         'create:Create a user timeline repository'
         'follow:Follow another user timeline'
+        'git:Run raw git commands in the repository timeline'
         'info:Show details about a repository timeline'
         'list:List posts from a repository timeline'
         'post:Publish a new post on your timeline'
@@ -39,6 +40,11 @@ _tl() {
                         '--alias[Optional local alias for the followed user]:alias:' \
                         '--help[Print help information]' \
                         '1:url:'
+                    ;;
+                git)
+                    _arguments \
+                        '--help[Print help information]' \
+                        '*:args:'
                     ;;
                 list)
                     _arguments \

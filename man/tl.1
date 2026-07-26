@@ -49,6 +49,15 @@ Pull URL of the timeline to follow.
 .TP
 .BI "\-\-alias " NAME
 Optional local alias for the followed user, stored in the config file only.
+.SS git
+Run raw git commands inside the active repository's timeline, propagating the
+output and exit code of git unchanged. For example,
+.BR "tl git log --oneline"
+behaves like
+.BR "cd <timeline> && git log --oneline" .
+.TP
+.I ARGS
+The raw arguments passed through to git.
 .SS info
 Show details about the active repository's timeline: its name and location on
 disk, the pull and push URLs, the SHA3 user id, the number of messages, and the

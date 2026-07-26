@@ -106,6 +106,19 @@ The reply is committed as `reply <parent-id> <text>` — where `<parent-id>` is
 the unique id of the message being answered (`sha3(repo_url):<commit>`) — and
 `tl list` threads it directly below its parent. Replies support `--attach` too.
 
+### 🔧 Raw git access
+
+Run any git command inside the active repository's timeline:
+
+```console
+$ tl git log --oneline
+2f34bb8 hello git
+```
+
+The output and exit code of `git` are passed through unchanged, so `tl git
+push` and friends work exactly like running git by hand — handy for inspecting
+or repairing the underlying repository.
+
 ### ♻️ Reset your timeline
 
 ```console

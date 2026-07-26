@@ -724,3 +724,84 @@ fn list_show_orphans_keeps_dangling_replies() {
     let shown = ok(&data, &config, &["list", "--show-orphans"]);
     assert!(shown.contains("where is my parent"), "shown list:\n{shown}");
 }
+
+#[test]
+fn git_command_runs_in_timeline() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "hello git"]);
+
+    // Raw git commands run inside the timeline directory.
+    let out = ok(&data, &config, &["git", "log", "--oneline"]);
+    assert!(out.contains("hello git"), "git log was:\n{out}");
+
+    // The active repo is honored via --repo: post to work and confirm the raw
+    // git log of each repo only contains its own commit.
+    let work = data.join("repos").join("work").join("timeline");
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--repo",
+            "work",
+            "--pull-url",
+            "p2",
+            "--push-url",
+            "u",
+        ],
+    );
+    ok(&data, &config, &["--repo", "work", "post", "work post"]);
+
+    let default_log = ok(&data, &config, &["git", "log", "--oneline"]);
+    assert!(
+        default_log.contains("hello git"),
+        "default log:\n{default_log}"
+    );
+    assert!(
+        !default_log.contains("work post"),
+        "default log:\n{default_log}"
+    );
+
+    let work_log = ok(
+        &data,
+        &config,
+        &["--repo", "work", "git", "log", "--oneline"],
+    );
+    assert!(work_log.contains("work post"), "work log:\n{work_log}");
+    assert!(!work_log.contains("hello git"), "work log:\n{work_log}");
+    assert!(work.exists());
+}
+
+#[test]
+fn git_command_propagates_exit_code() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "hello"]);
+
+    // A failing git command makes tl fail with the same non-zero code.
+    let out = tl(&data, &config, &["git", "status", "--bad-flag"]);
+    assert!(!out.status.success());
+}
+
+#[test]
+fn git_command_requires_create() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["git", "log"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("tl create"));
+}

@@ -4,6 +4,7 @@
 //!
 //! * [`create`] — bootstrap the local user timeline repository.
 //! * [`follow`] — subscribe to another user's timeline.
+//! * [`git`] — run raw git commands in the active repository's timeline.
 //! * [`info`] — show details about the local timeline.
 //! * [`list`] — render the aggregated timeline.
 //! * [`post`] — publish a message (with optional attachments) on your timeline.
@@ -17,6 +18,7 @@
 
 pub mod create;
 pub mod follow;
+pub mod git;
 pub mod info;
 pub mod list;
 pub mod post;

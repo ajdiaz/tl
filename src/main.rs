@@ -9,6 +9,8 @@
 //! * `tl create [--repo <NAME>] --pull-url <URL> --push-url <URL>` — bootstrap
 //!   a user timeline repository (the first one created becomes the default).
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
+//! * `tl git <ARGS>...` — run raw `git` commands in the active repository's
+//!   timeline, propagating the exit code.
 //! * `tl info` — show details about a repository's timeline.
 //! * `tl list [--limit <N>] [--user-only] [--reverse] [--date-format <FMT>]` —
 //!   print the timeline, formatting post dates with `FMT` (strftime-style).
@@ -63,6 +65,8 @@ enum Command {
     Create(CreateArgs),
     /// Follow another user's timeline.
     Follow(FollowArgs),
+    /// Run raw git commands in the active repository's timeline.
+    Git(GitArgs),
     /// Show details about the local timeline.
     Info,
     /// List posts from your timeline and the users you follow.
@@ -95,6 +99,13 @@ struct FollowArgs {
     /// Optional local alias for the followed user.
     #[arg(long)]
     alias: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct GitArgs {
+    /// Raw arguments passed to `git`, e.g. `log --oneline`.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -139,7 +150,7 @@ struct PostArgs {
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             eprintln!("error: {err:#}");
             ExitCode::FAILURE
@@ -147,7 +158,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<()> {
+fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     let paths = Paths::resolve(cli.data.as_deref(), cli.config.as_deref())?;
     let mut config = Config::load(&paths.config_file)?;
@@ -163,7 +174,8 @@ fn run() -> Result<()> {
             let push_url = args
                 .push_url
                 .ok_or_else(|| anyhow::anyhow!("--push-url is required"))?;
-            commands::create::run(&git, &paths, &mut config, repo, &pull_url, &push_url)
+            commands::create::run(&git, &paths, &mut config, repo, &pull_url, &push_url)?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Follow(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
@@ -174,7 +186,12 @@ fn run() -> Result<()> {
                 &repo,
                 &args.url,
                 args.alias.as_deref(),
-            )
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Git(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::git::run(&paths, &repo, &args.args)
         }
         Command::Info => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
@@ -186,7 +203,7 @@ fn run() -> Result<()> {
             println!("id:         {}", info.id);
             println!("messages:   {}", info.messages);
             println!("follows:    {}", info.follows);
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Command::List(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
@@ -210,11 +227,12 @@ fn run() -> Result<()> {
                     post.commit.message
                 );
             }
-            Ok(())
+            Ok(ExitCode::SUCCESS)
         }
         Command::Post(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            commands::post::run(&git, &paths, &repo, &args.message, &args.attach)
+            commands::post::run(&git, &paths, &repo, &args.message, &args.attach)?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Reply(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
@@ -226,15 +244,18 @@ fn run() -> Result<()> {
                 args.id,
                 &args.message,
                 &args.attach,
-            )
+            )?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Reset => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            commands::reset::run(&git, &paths, &repo)
+            commands::reset::run(&git, &paths, &repo)?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Sync => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            commands::sync::run(&git, &paths, &config, &repo)
+            commands::sync::run(&git, &paths, &config, &repo)?;
+            Ok(ExitCode::SUCCESS)
         }
     }
 }

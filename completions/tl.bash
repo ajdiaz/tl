@@ -4,7 +4,7 @@ _tl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    commands="create follow info list post reply reset sync"
+    commands="create follow git info list post reply reset sync"
     global_opts="--config --data --repo --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
@@ -32,6 +32,14 @@ _tl() {
             case "${cur}" in
                 -*)
                     COMPREPLY=( $(compgen -W "--alias --help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        git)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--help" -- "${cur}") )
                     return 0
                     ;;
             esac
