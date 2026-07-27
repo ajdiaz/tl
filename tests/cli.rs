@@ -115,9 +115,10 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("bob"), "list was:\n{list}");
 
     // Each message carries a type: the follow commit is a "follow", the posts
-    // are "post".
+    // are "post". Columns are aligned, so "post" is padded to the width of
+    // "follow".
     assert!(list.contains("follow  follow"), "list was:\n{list}");
-    assert!(list.contains("post  hello world"), "list was:\n{list}");
+    assert!(list.contains("post    hello world"), "list was:\n{list}");
 
     // Each post is prefixed with a sequential id usable to reference it later.
     assert!(list.contains("1. "), "list was:\n{list}");

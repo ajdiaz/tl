@@ -183,6 +183,10 @@ impl Field {
 
 /// Render a post as a table row using the given fields.
 ///
+/// The columns are joined by two spaces but are **not** padded, so this is
+/// mainly useful for a single row or for tests. Use [`render_table`] to get
+/// vertically aligned columns.
+///
 /// # Arguments
 ///
 /// * `post` — the post to render.
@@ -198,6 +202,55 @@ pub fn render_row(post: &Post, date_format: &str, fields: &[Field]) -> String {
         .map(|f| f.render(post, date_format))
         .collect::<Vec<_>>()
         .join("  ")
+}
+
+/// Render posts as vertically aligned table rows.
+///
+/// Every column is padded (left-aligned) to the width of its widest cell, so
+/// the fields line up across rows. The last column is left unpadded.
+///
+/// # Arguments
+///
+/// * `posts` — the posts to render.
+/// * `date_format` — the `strftime` format used for the date field.
+/// * `fields` — the columns to print, in order.
+///
+/// # Returns
+///
+/// One aligned row per post.
+pub fn render_table(posts: &[Post], date_format: &str, fields: &[Field]) -> Vec<String> {
+    let cells: Vec<Vec<String>> = posts
+        .iter()
+        .map(|p| fields.iter().map(|f| f.render(p, date_format)).collect())
+        .collect();
+
+    let widths: Vec<usize> = (0..fields.len())
+        .map(|col| {
+            cells
+                .iter()
+                .map(|row| row[col].chars().count())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+
+    cells
+        .iter()
+        .map(|row| {
+            row.iter()
+                .enumerate()
+                .map(|(col, cell)| {
+                    if col + 1 == fields.len() {
+                        cell.clone()
+                    } else {
+                        let pad = widths[col].saturating_sub(cell.chars().count());
+                        format!("{cell}{}", " ".repeat(pad))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("  ")
+        })
+        .collect()
 }
 
 /// A post serialized as JSON for the `--format json` output.
@@ -803,6 +856,30 @@ mod tests {
             row,
             format!("reply  nice one  {}", crate::git::message_id(url, "abc"))
         );
+    }
+
+    #[test]
+    fn render_table_aligns_columns() {
+        let url = "https://example.com/a.git";
+        let mut p1 = post("01", "abc", url, "hello world");
+        p1.id = 1;
+        let mut p2 = post("02", "longhash", url, "hi");
+        p2.id = 2;
+
+        let rows = render_table(
+            &[p1, p2],
+            DEFAULT_DATE_FORMAT,
+            &Field::parse("id,user,message").expect("parse"),
+        );
+
+        // The id column is width 2 ("1.", "2."), the user column is padded to
+        // the width of "main" (4), and the message column is last/unpadded.
+        assert_eq!(rows[0], "1.  main  hello world");
+        assert_eq!(rows[1], "2.  main  hi");
+        // Both user values start at the same column.
+        let c0 = rows[0].find("main").expect("main in row 0");
+        let c1 = rows[1].find("main").expect("main in row 1");
+        assert_eq!(c0, c1);
     }
 
     #[test]

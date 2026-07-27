@@ -238,11 +238,8 @@ fn run() -> Result<ExitCode> {
                         Some(spec) => commands::list::Field::parse(spec)?,
                         None => commands::list::Field::defaults(),
                     };
-                    for post in &posts {
-                        println!(
-                            "{}",
-                            commands::list::render_row(post, &date_format, &fields)
-                        );
+                    for row in commands::list::render_table(&posts, &date_format, &fields) {
+                        println!("{row}");
                     }
                 }
                 ListFormat::Json => {

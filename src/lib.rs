@@ -121,7 +121,8 @@
 //! * `--fields <FIELDS>` — comma-separated columns for the table output.
 //!   Defaults to `id,date,user,kind,message`; additional fields include
 //!   `account` (SHA3 user id), `commit` (commit hash), `repo` (pull URL),
-//!   `message_id` and `parent`.
+//!   `message_id` and `parent`. Columns are padded to the width of their
+//!   widest value so the table aligns vertically.
 //!
 //! ### `post`
 //!

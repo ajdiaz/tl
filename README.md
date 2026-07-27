@@ -161,11 +161,14 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 
 ```console
 $ tl list
-   1. 2026-08-01 15:25:30         alice   post  hello world 🌍
-   2. 2026-08-01 15:20:00           bob  reply  nice one
-   3. 2026-08-01 15:10:00         alice  follow follow https://example.com/bob/timeline.git
-   4. 2026-08-01 15:10:00         alice   post  first post!
+1.  2026-08-01 15:25:30  alice  post    hello world 🌍
+2.  2026-08-01 15:20:00  bob    reply   nice one
+3.  2026-08-01 15:10:00  alice  follow  follow https://example.com/bob/timeline.git
+4.  2026-08-01 15:10:00  alice  post    first post!
 ```
+
+Every column is padded to the width of its widest value, so the fields line up
+vertically.
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
@@ -215,7 +218,8 @@ Pick the columns you want in the table:
 
 ```console
 $ tl list --fields id,kind,message
-1.  post  hello world
+1.  post    hello world
+2.  reply   nice one
 ```
 
 Available fields: `id`, `date`, `user`, `kind`, `message` (the default set),
