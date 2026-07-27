@@ -653,7 +653,7 @@ fn reply_is_threaded_under_parent() {
     // from the display, so only the reply text is shown.
     let list = ok(&data, &config, &["list"]);
     assert!(list.contains("original question"), "list was:\n{list}");
-    assert!(list.contains("↩  great answer"), "list was:\n{list}");
+    assert!(list.contains("↩    great answer"), "list was:\n{list}");
     assert!(list.contains("great answer"), "list was:\n{list}");
     let orig_pos = list.find("original question").expect("parent in list");
     let reply_pos = list.find("great answer").expect("reply in list");
@@ -946,16 +946,21 @@ fn list_reply_indent_nests_replies() {
     ok(&data, &config, &["post", "parent post"]);
     ok(&data, &config, &["reply", "1", "a reply"]);
 
-    // Default indent is 2 spaces per nesting level, prefixed to the reply row.
+    // Default indent is 2 spaces, applied to the message of the reply only.
     let default = ok(&data, &config, &["list"]);
     let reply_line = default
         .lines()
         .find(|l| l.contains("a reply"))
         .expect("reply line");
-    assert!(
-        reply_line.starts_with("  "),
-        "default reply: {reply_line:?}"
-    );
+    assert!(reply_line.contains("↩    a reply"), "default:\n{default}");
+
+    // The other columns stay aligned: both rows start with their id.
+    let parent_line = default
+        .lines()
+        .find(|l| l.contains("parent post"))
+        .expect("parent line");
+    assert!(parent_line.starts_with("1."), "parent: {parent_line:?}");
+    assert!(reply_line.starts_with("2."), "reply: {reply_line:?}");
 
     // --reply-indent overrides the width.
     let wide = ok(&data, &config, &["list", "--reply-indent", "6"]);
@@ -963,19 +968,6 @@ fn list_reply_indent_nests_replies() {
         .lines()
         .find(|l| l.contains("a reply"))
         .expect("reply line");
-    assert!(
-        reply_line.starts_with("      "),
-        "wide reply: {reply_line:?}"
-    );
-
-    // The parent is never indented.
-    let parent_line = wide
-        .lines()
-        .find(|l| l.contains("parent post"))
-        .expect("parent line");
-    assert!(
-        !parent_line.starts_with(' '),
-        "parent line: {parent_line:?}"
-    );
+    assert!(reply_line.contains("↩        a reply"), "wide:\n{wide}");
     assert!(timeline.exists());
 }

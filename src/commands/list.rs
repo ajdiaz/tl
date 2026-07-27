@@ -342,7 +342,8 @@ impl TableColors {
 ///
 /// The columns are joined by two spaces but are **not** padded, so this is
 /// mainly useful for a single row or for tests. Use [`render_table`] to get
-/// vertically aligned columns.
+/// vertically aligned columns. The reply indent is applied to the message
+/// field only, so threads are visually nested without shifting other columns.
 ///
 /// # Arguments
 ///
@@ -365,22 +366,25 @@ pub fn render_row(
     reply_indent: usize,
 ) -> String {
     let indent = " ".repeat(post.depth * reply_indent);
-    format!(
-        "{indent}{}",
-        fields
-            .iter()
-            .map(|f| colors.paint(*f, &f.render(post, date_format, kind_chars)))
-            .collect::<Vec<_>>()
-            .join("  ")
-    )
+    fields
+        .iter()
+        .map(|f| {
+            let mut cell = f.render(post, date_format, kind_chars);
+            if *f == Field::Message {
+                cell = format!("{indent}{cell}");
+            }
+            colors.paint(*f, &cell)
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
 }
 
 /// Render posts as vertically aligned table rows.
 ///
 /// Every column is padded (left-aligned) to the width of its widest cell, so
 /// the fields line up across rows. The last column is left unpadded. Cells
-/// are painted with their per-field color. Replies are prefixed with
-/// `depth * reply_indent` spaces so threads are visually nested.
+/// are painted with their per-field color. The reply indent is applied to the
+/// message field only, so threads nest without shifting the other columns.
 ///
 /// # Arguments
 ///
@@ -402,12 +406,20 @@ pub fn render_table(
     fields: &[Field],
     reply_indent: usize,
 ) -> Vec<String> {
+    // Render cells, indenting the message column by the post's reply depth.
     let cells: Vec<Vec<String>> = posts
         .iter()
         .map(|p| {
+            let indent = " ".repeat(p.depth * reply_indent);
             fields
                 .iter()
-                .map(|f| f.render(p, date_format, kind_chars))
+                .map(|f| {
+                    let mut cell = f.render(p, date_format, kind_chars);
+                    if *f == Field::Message {
+                        cell = format!("{indent}{cell}");
+                    }
+                    cell
+                })
                 .collect()
         })
         .collect();
@@ -424,11 +436,8 @@ pub fn render_table(
 
     cells
         .iter()
-        .enumerate()
-        .map(|(row_idx, row)| {
-            let indent = " ".repeat(posts[row_idx].depth * reply_indent);
-            let line = row
-                .iter()
+        .map(|row| {
+            row.iter()
                 .enumerate()
                 .map(|(col, cell)| {
                     let padded = if col + 1 == fields.len() {
@@ -440,8 +449,7 @@ pub fn render_table(
                     colors.paint(fields[col], &padded)
                 })
                 .collect::<Vec<_>>()
-                .join("  ");
-            format!("{indent}{line}")
+                .join("  ")
         })
         .collect()
 }
@@ -1163,9 +1171,14 @@ mod tests {
             reply_to("03", "r2", url, "r1", "nested reply"),
         ];
         thread_posts(&mut posts, false);
-        let fields = Field::parse("message").expect("parse");
+        for (i, p) in posts.iter_mut().enumerate() {
+            p.id = i + 1;
+        }
+        let fields = Field::parse("id,user,message").expect("parse");
         let colors = TableColors::default();
 
+        // The indent affects only the message column: the id and user columns
+        // stay aligned while the message of each reply is pushed right.
         let rows = render_table(
             &posts,
             DEFAULT_DATE_FORMAT,
@@ -1174,9 +1187,15 @@ mod tests {
             &fields,
             2,
         );
-        assert_eq!(rows[0], "original");
-        assert_eq!(rows[1], "  first reply");
-        assert_eq!(rows[2], "    nested reply");
+        assert_eq!(rows[0], "1.  main  original");
+        assert_eq!(rows[1], "2.  main    first reply");
+        assert_eq!(rows[2], "3.  main      nested reply");
+        // The user column is not shifted by the reply indent.
+        let c0 = rows[0].find("main").expect("main in row 0");
+        let c1 = rows[1].find("main").expect("main in row 1");
+        let c2 = rows[2].find("main").expect("main in row 2");
+        assert_eq!(c0, c1);
+        assert_eq!(c0, c2);
 
         // Custom indent width.
         let rows = render_table(
@@ -1187,8 +1206,8 @@ mod tests {
             &fields,
             4,
         );
-        assert_eq!(rows[1], "    first reply");
-        assert_eq!(rows[2], "        nested reply");
+        assert_eq!(rows[1], "2.  main      first reply");
+        assert_eq!(rows[2], "3.  main          nested reply");
     }
 
     #[test]
