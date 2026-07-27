@@ -210,6 +210,19 @@ Options:
 | `--kind-post-char <C>` | Character used to render posts in the table.            |
 | `--kind-follow-char <C>` | Character used to render follows in the table.        |
 | `--kind-reply-char <C>` | Character used to render replies in the table.        |
+| `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
+
+Table colors are only emitted when stdout is a terminal. Override with
+`--force-color` (always) or `--no-color` (never):
+
+```console
+$ tl list --color-user bright_blue --color-kind_char "196,bold"
+```
+
+The color spec is `foreground,background,modifier`; colors may be named or a
+256-color index, and modifiers include `bold`, `dim`, `italic`, `underline`,
+`blink`, `reverse`, `hidden` and `strikethrough`. Per-field colors can be
+stored in the config under `[list] colors`.
 
 Ask for the timeline as JSON for scripting:
 

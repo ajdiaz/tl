@@ -128,6 +128,18 @@
 //!   (the `kind_char` field). Defaults are `✎`, `➕` and `↩`; the `[list]`
 //!   config values `kind_post_char`, `kind_follow_char` and `kind_reply_char`
 //!   are used when the flags are absent.
+//! * `--color-<field> <SPEC>` — the color of a table column, as
+//!   `foreground,background,modifier` (e.g. `red,yellow,bold` or
+//!   `196,238,underline`). Colors may be named or a 256-color index; modifiers
+//!   are `bold`, `dim`, `italic`, `underline`, `blink`, `reverse`, `hidden`,
+//!   `strikethrough`. Applies to every field (`id`, `date`, `user`, `kind`,
+//!   `kind_char`, `message`, `account`, `commit`, `repo`, `message_id`,
+//!   `parent`). See [`color`].
+//!
+//! Colors are emitted only when stdout is a terminal, unless overridden with
+//! the global `--force-color` (always emit) or `--no-color` (never emit)
+//! flags. Per-field colors can also be configured in the `[list] colors` map
+//! and the master switch in `[list] color`.
 //!
 //! ### `post`
 //!
@@ -231,6 +243,7 @@
 //!
 //! MIT — see `COPYING` in the repository root.
 
+pub mod color;
 pub mod commands;
 pub mod config;
 pub mod git;

@@ -18,6 +18,8 @@ _tl() {
         '--config[Override the configuration file path]:file:_files' \
         '--data[Override the data root directory]:dir:_directories' \
         '--repo[Repository to operate on]:repo:' \
+        '--no-color[Never emit ANSI color codes]' \
+        '--force-color[Always emit ANSI color codes]' \
         '--help[Print help information]' \
         '--version[Print version information]' \
         '1:command:->cmd' \
@@ -58,6 +60,17 @@ _tl() {
                         '--kind-post-char[Character used to render posts in the table]:char:' \
                         '--kind-follow-char[Character used to render follows in the table]:char:' \
                         '--kind-reply-char[Character used to render replies in the table]:char:' \
+                        '--color-id[Color of the id column]:spec:' \
+                        '--color-date[Color of the date column]:spec:' \
+                        '--color-user[Color of the user column]:spec:' \
+                        '--color-kind[Color of the kind column]:spec:' \
+                        '--color-kind-char[Color of the kind_char column]:spec:' \
+                        '--color-message[Color of the message column]:spec:' \
+                        '--color-account[Color of the account column]:spec:' \
+                        '--color-commit[Color of the commit column]:spec:' \
+                        '--color-repo[Color of the repo column]:spec:' \
+                        '--color-message-id[Color of the message_id column]:spec:' \
+                        '--color-parent[Color of the parent column]:spec:' \
                         '--help[Print help information]'
                     ;;
                 post)

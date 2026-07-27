@@ -28,6 +28,7 @@
 //!
 //! See the crate-level documentation in `src/lib.rs` for the full reference.
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -55,6 +56,14 @@ struct Cli {
     #[arg(long, global = true)]
     repo: Option<String>,
 
+    /// Never emit ANSI color codes, even when stdout is a terminal.
+    #[arg(long, global = true)]
+    no_color: bool,
+
+    /// Always emit ANSI color codes, even when stdout is not a terminal.
+    #[arg(long, global = true)]
+    force_color: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -70,7 +79,7 @@ enum Command {
     /// Show details about the local timeline.
     Info,
     /// List posts from your timeline and the users you follow.
-    List(ListArgs),
+    List(Box<ListArgs>),
     /// Publish a new post on your timeline.
     Post(PostArgs),
     /// Reply to a post shown in the timeline.
@@ -142,6 +151,39 @@ struct ListArgs {
     /// Character used to render replies in the table.
     #[arg(long)]
     kind_reply_char: Option<char>,
+    /// Color for the `id` column (`foreground,background,modifier`).
+    #[arg(long)]
+    color_id: Option<String>,
+    /// Color for the `date` column.
+    #[arg(long)]
+    color_date: Option<String>,
+    /// Color for the `user` column.
+    #[arg(long)]
+    color_user: Option<String>,
+    /// Color for the `kind` column.
+    #[arg(long)]
+    color_kind: Option<String>,
+    /// Color for the `kind_char` column.
+    #[arg(long)]
+    color_kind_char: Option<String>,
+    /// Color for the `message` column.
+    #[arg(long)]
+    color_message: Option<String>,
+    /// Color for the `account` column.
+    #[arg(long)]
+    color_account: Option<String>,
+    /// Color for the `commit` column.
+    #[arg(long)]
+    color_commit: Option<String>,
+    /// Color for the `repo` column.
+    #[arg(long)]
+    color_repo: Option<String>,
+    /// Color for the `message_id` column.
+    #[arg(long)]
+    color_message_id: Option<String>,
+    /// Color for the `parent` column.
+    #[arg(long)]
+    color_parent: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -184,6 +226,8 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
+    let no_color = cli.no_color;
+    let force_color = cli.force_color;
     let paths = Paths::resolve(cli.data.as_deref(), cli.config.as_deref())?;
     let mut config = Config::load(&paths.config_file)?;
 
@@ -248,9 +292,14 @@ fn run() -> Result<ExitCode> {
                         None => commands::list::Field::defaults(),
                     };
                     let kind_chars = resolve_kind_chars(&args, &config);
-                    for row in
-                        commands::list::render_table(&posts, &date_format, &kind_chars, &fields)
-                    {
+                    let colors = resolve_table_colors(&args, &config, no_color, force_color)?;
+                    for row in commands::list::render_table(
+                        &posts,
+                        &date_format,
+                        &kind_chars,
+                        &colors,
+                        &fields,
+                    ) {
                         println!("{row}");
                     }
                 }
@@ -314,6 +363,81 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
         args.kind_follow_char.or(config.list.kind_follow_char),
         args.kind_reply_char.or(config.list.kind_reply_char),
     )
+}
+
+/// Resolve the per-field table colors and the master color switch.
+///
+/// `--no-color` always disables colors; `--force-color` always enables them.
+/// Otherwise the `[list] color` config value decides (default: colors only on
+/// a terminal).
+///
+/// # Arguments
+///
+/// * `args` — the parsed `list` arguments (CLI overrides win).
+/// * `config` — the configuration holding `[list]` overrides.
+/// * `no_color` — whether `--no-color` was given.
+/// * `force_color` — whether `--force-color` was given.
+///
+/// # Returns
+///
+/// The effective [`commands::list::TableColors`].
+fn resolve_table_colors(
+    args: &ListArgs,
+    config: &Config,
+    no_color: bool,
+    force_color: bool,
+) -> Result<commands::list::TableColors> {
+    let mut colors = commands::list::TableColors::default();
+
+    // Config-level per-field colors.
+    for (name, spec) in &config.list.colors {
+        let field = commands::list::Field::parse(name)?.into_iter().next();
+        if let Some(field) = field {
+            colors.set_field(field, tl::color::ColorSpec::parse(spec)?);
+        }
+    }
+
+    // CLI per-field overrides.
+    let cli_specs = [
+        (args.color_id.as_deref(), commands::list::Field::Id),
+        (args.color_date.as_deref(), commands::list::Field::Date),
+        (args.color_user.as_deref(), commands::list::Field::User),
+        (args.color_kind.as_deref(), commands::list::Field::Kind),
+        (
+            args.color_kind_char.as_deref(),
+            commands::list::Field::KindChar,
+        ),
+        (
+            args.color_message.as_deref(),
+            commands::list::Field::Message,
+        ),
+        (
+            args.color_account.as_deref(),
+            commands::list::Field::Account,
+        ),
+        (args.color_commit.as_deref(), commands::list::Field::Commit),
+        (args.color_repo.as_deref(), commands::list::Field::Repo),
+        (
+            args.color_message_id.as_deref(),
+            commands::list::Field::MessageId,
+        ),
+        (args.color_parent.as_deref(), commands::list::Field::Parent),
+    ];
+    for (spec, field) in cli_specs {
+        if let Some(spec) = spec {
+            colors.set_field(field, tl::color::ColorSpec::parse(spec)?);
+        }
+    }
+
+    let enabled = if no_color {
+        false
+    } else if force_color {
+        true
+    } else {
+        config.list.color.unwrap_or(true) && std::io::stdout().is_terminal()
+    };
+    colors.set_enabled(enabled);
+    Ok(colors)
 }
 
 /// The repository name used by `create` when none is given.

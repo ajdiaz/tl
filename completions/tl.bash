@@ -5,7 +5,7 @@ _tl() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
     commands="create follow git info list post reply reset sync"
-    global_opts="--config --data --repo --help --version"
+    global_opts="--config --data --repo --no-color --force-color --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands} ${global_opts}" -- "${cur}") )
@@ -47,7 +47,7 @@ _tl() {
         list)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --date-format --show-orphans --format --fields --kind-post-char --kind-follow-char --kind-reply-char --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --date-format --show-orphans --format --fields --kind-post-char --kind-follow-char --kind-reply-char --color-id --color-date --color-user --color-kind --color-kind-char --color-message --color-account --color-commit --color-repo --color-message-id --color-parent --help" -- "${cur}") )
                     return 0
                     ;;
             esac

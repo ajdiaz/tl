@@ -141,6 +141,18 @@ pub struct List {
     ///
     /// The CLI `--kind-reply-char` flag overrides this value.
     pub kind_reply_char: Option<char>,
+    /// Master switch for table colors.
+    ///
+    /// When `true` (the default) colors are used only when stdout is a
+    /// terminal, unless `--no-color` or `--force-color` overrides this.
+    #[serde(default)]
+    pub color: Option<bool>,
+    /// Per-field colors for the table, keyed by field name (`id`, `date`,
+    /// `user`, `kind`, `kind_char`, `message`, `account`, `commit`, `repo`,
+    /// `message_id`, `parent`). Values are `foreground,background,modifier`
+    /// specifications.
+    #[serde(default)]
+    pub colors: BTreeMap<String, String>,
 }
 
 impl Config {
@@ -380,6 +392,8 @@ mod tests {
             "kind_post_char",
             "kind_follow_char",
             "kind_reply_char",
+            "color",
+            "colors",
         ] {
             assert!(
                 sample_raw.contains(key),
@@ -404,6 +418,10 @@ mod tests {
         full.list.kind_post_char = Some('P');
         full.list.kind_follow_char = Some('F');
         full.list.kind_reply_char = Some('R');
+        full.list.color = Some(true);
+        full.list
+            .colors
+            .insert("user".to_string(), "cyan".to_string());
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
@@ -428,6 +446,11 @@ mod tests {
         assert_eq!(round.list.kind_post_char, Some('P'));
         assert_eq!(round.list.kind_follow_char, Some('F'));
         assert_eq!(round.list.kind_reply_char, Some('R'));
+        assert_eq!(round.list.color, Some(true));
+        assert_eq!(
+            round.list.colors.get("user").map(String::as_str),
+            Some("cyan")
+        );
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

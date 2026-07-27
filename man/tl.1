@@ -116,6 +116,20 @@ Character used to render follows in the table (default
 .BI "\-\-kind\-reply\-char " CHAR
 Character used to render replies in the table (default
 .BR ↩ ).
+.TP
+.BI "\-\-color\-" FIELD " " SPEC
+Color of a table column, as
+.B foreground,background,modifier
+(e.g.
+.BR red,yellow,bold ).
+Colors may be named or a numeric 256-color index; modifiers are bold, dim,
+italic, underline, blink, reverse, hidden, strikethrough.
+.PP
+Colors are emitted only when stdout is a terminal. The global
+.B \-\-force\-color
+flag always emits colors and
+.B \-\-no\-color
+never does.
 .SS post
 Publish a new post on the active repository's timeline by creating a commit
 whose subject is the message.
@@ -168,6 +182,12 @@ Override the data root directory where the repositories live.
 .TP
 .BI "\-\-repo " NAME
 Repository to operate on. Defaults to the first repository created.
+.TP
+.B \-\-no\-color
+Never emit ANSI color codes, even when stdout is a terminal.
+.TP
+.B \-\-force\-color
+Always emit ANSI color codes, even when stdout is not a terminal.
 .TP
 .B \-\-help
 Print help information.

@@ -140,7 +140,7 @@ impl KindChars {
 }
 
 /// A selectable column of the `tl list` table output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Field {
     /// Sequential id (1-based, newest first).
     Id,
@@ -249,6 +249,93 @@ impl Field {
     }
 }
 
+/// Per-field ANSI colors for the table output.
+///
+/// Holds an optional [`crate::color::ColorSpec`] for every selectable field,
+/// plus a global switch. When the switch is off (e.g. `--no-color`) cells are
+/// returned unpainted.
+#[derive(Debug, Clone)]
+pub struct TableColors {
+    enabled: bool,
+    specs: std::collections::BTreeMap<Field, crate::color::ColorSpec>,
+}
+
+impl Default for TableColors {
+    /// A sensible default palette: ids, kinds, users and accounts are
+    /// highlighted, everything else is plain. Colors are disabled until
+    /// explicitly enabled (e.g. when stdout is a terminal or `--force-color`).
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            specs: {
+                let mut s = std::collections::BTreeMap::new();
+                s.insert(
+                    Field::Id,
+                    crate::color::ColorSpec::parse("bold").expect("valid spec"),
+                );
+                s.insert(
+                    Field::User,
+                    crate::color::ColorSpec::parse("cyan").expect("valid spec"),
+                );
+                s.insert(
+                    Field::KindChar,
+                    crate::color::ColorSpec::parse("yellow,bold").expect("valid spec"),
+                );
+                s.insert(
+                    Field::Account,
+                    crate::color::ColorSpec::parse("bright_black").expect("valid spec"),
+                );
+                s.insert(
+                    Field::Commit,
+                    crate::color::ColorSpec::parse("yellow").expect("valid spec"),
+                );
+                s
+            },
+        }
+    }
+}
+
+impl TableColors {
+    /// Toggle whether colors are emitted at all.
+    ///
+    /// # Arguments
+    ///
+    /// * `enabled` — whether to paint cells.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    /// Override the color of a single field.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` — the field to color.
+    /// * `spec` — the color specification to use.
+    pub fn set_field(&mut self, field: Field, spec: crate::color::ColorSpec) {
+        self.specs.insert(field, spec);
+    }
+
+    /// Paint a cell's value for a field, honouring the enabled switch.
+    ///
+    /// # Arguments
+    ///
+    /// * `field` — the field the cell belongs to.
+    /// * `text` — the cell value.
+    ///
+    /// # Returns
+    ///
+    /// The painted text.
+    pub fn paint(&self, field: Field, text: &str) -> String {
+        if !self.enabled {
+            return text.to_string();
+        }
+        match self.specs.get(&field) {
+            Some(spec) => spec.paint(text),
+            None => text.to_string(),
+        }
+    }
+}
+
 /// Render a post as a table row using the given fields.
 ///
 /// The columns are joined by two spaces but are **not** padded, so this is
@@ -260,6 +347,7 @@ impl Field {
 /// * `post` — the post to render.
 /// * `date_format` — the `strftime` format used for the date field.
 /// * `kind_chars` — the characters used for the [`Field::KindChar`] column.
+/// * `colors` — the per-field colors to apply.
 /// * `fields` — the columns to print, in order.
 ///
 /// # Returns
@@ -269,11 +357,12 @@ pub fn render_row(
     post: &Post,
     date_format: &str,
     kind_chars: &KindChars,
+    colors: &TableColors,
     fields: &[Field],
 ) -> String {
     fields
         .iter()
-        .map(|f| f.render(post, date_format, kind_chars))
+        .map(|f| colors.paint(*f, &f.render(post, date_format, kind_chars)))
         .collect::<Vec<_>>()
         .join("  ")
 }
@@ -281,13 +370,15 @@ pub fn render_row(
 /// Render posts as vertically aligned table rows.
 ///
 /// Every column is padded (left-aligned) to the width of its widest cell, so
-/// the fields line up across rows. The last column is left unpadded.
+/// the fields line up across rows. The last column is left unpadded. Cells
+/// are painted with their per-field color.
 ///
 /// # Arguments
 ///
 /// * `posts` — the posts to render.
 /// * `date_format` — the `strftime` format used for the date field.
 /// * `kind_chars` — the characters used for the [`Field::KindChar`] column.
+/// * `colors` — the per-field colors to apply.
 /// * `fields` — the columns to print, in order.
 ///
 /// # Returns
@@ -297,6 +388,7 @@ pub fn render_table(
     posts: &[Post],
     date_format: &str,
     kind_chars: &KindChars,
+    colors: &TableColors,
     fields: &[Field],
 ) -> Vec<String> {
     let cells: Vec<Vec<String>> = posts
@@ -325,12 +417,13 @@ pub fn render_table(
             row.iter()
                 .enumerate()
                 .map(|(col, cell)| {
-                    if col + 1 == fields.len() {
+                    let padded = if col + 1 == fields.len() {
                         cell.clone()
                     } else {
                         let pad = widths[col].saturating_sub(cell.chars().count());
                         format!("{cell}{}", " ".repeat(pad))
-                    }
+                    };
+                    colors.paint(fields[col], &padded)
                 })
                 .collect::<Vec<_>>()
                 .join("  ")
@@ -910,6 +1003,7 @@ mod tests {
             &p,
             DEFAULT_DATE_FORMAT,
             &KindChars::default(),
+            &TableColors::default(),
             &Field::defaults(),
         );
         assert_eq!(row, "3.  2026-01-01 10:00:00  main  ✎  hello world");
@@ -924,6 +1018,7 @@ mod tests {
             &p,
             DEFAULT_DATE_FORMAT,
             &KindChars::default(),
+            &TableColors::default(),
             &Field::parse("id,account,commit,repo,message_id").expect("parse"),
         );
         let account = crate::ids::user_id(url);
@@ -942,6 +1037,7 @@ mod tests {
             &p,
             DEFAULT_DATE_FORMAT,
             &KindChars::default(),
+            &TableColors::default(),
             &Field::parse("kind,message,parent").expect("parse"),
         );
         assert_eq!(
@@ -958,20 +1054,44 @@ mod tests {
         let fields = Field::parse("kind_char").expect("parse");
         let chars = KindChars::default();
         assert_eq!(
-            render_row(&post_p, DEFAULT_DATE_FORMAT, &chars, &fields),
+            render_row(
+                &post_p,
+                DEFAULT_DATE_FORMAT,
+                &chars,
+                &TableColors::default(),
+                &fields
+            ),
             "✎"
         );
         assert_eq!(
-            render_row(&reply_p, DEFAULT_DATE_FORMAT, &chars, &fields),
+            render_row(
+                &reply_p,
+                DEFAULT_DATE_FORMAT,
+                &chars,
+                &TableColors::default(),
+                &fields
+            ),
             "↩"
         );
         let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'));
         assert_eq!(
-            render_row(&post_p, DEFAULT_DATE_FORMAT, &custom, &fields),
+            render_row(
+                &post_p,
+                DEFAULT_DATE_FORMAT,
+                &custom,
+                &TableColors::default(),
+                &fields
+            ),
             "P"
         );
         assert_eq!(
-            render_row(&reply_p, DEFAULT_DATE_FORMAT, &custom, &fields),
+            render_row(
+                &reply_p,
+                DEFAULT_DATE_FORMAT,
+                &custom,
+                &TableColors::default(),
+                &fields
+            ),
             "R"
         );
     }
@@ -988,6 +1108,7 @@ mod tests {
             &[p1, p2],
             DEFAULT_DATE_FORMAT,
             &KindChars::default(),
+            &TableColors::default(),
             &Field::parse("id,user,message").expect("parse"),
         );
 
@@ -999,6 +1120,59 @@ mod tests {
         let c0 = rows[0].find("main").expect("main in row 0");
         let c1 = rows[1].find("main").expect("main in row 1");
         assert_eq!(c0, c1);
+    }
+
+    #[test]
+    fn render_table_paints_when_enabled() {
+        let url = "https://example.com/a.git";
+        let mut p = post("01", "abc", url, "hello world");
+        p.id = 1;
+        let fields = Field::defaults();
+
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        colors.set_field(
+            Field::User,
+            crate::color::ColorSpec::parse("red").expect("parse"),
+        );
+        let row = render_table(
+            &[p.clone()],
+            DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
+            &colors,
+            &fields,
+        )
+        .pop()
+        .expect("row");
+        assert!(row.contains("\x1b[38;5;1m"), "row: {row:?}");
+        assert!(row.contains("hello world"));
+
+        // Disabled colors leave the row plain.
+        let mut plain = TableColors::default();
+        plain.set_enabled(false);
+        let row = render_table(
+            &[p],
+            DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
+            &plain,
+            &fields,
+        )
+        .pop()
+        .expect("row");
+        assert!(!row.contains('\x1b'), "row: {row:?}");
+    }
+
+    #[test]
+    fn table_colors_override_per_field() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        colors.set_field(
+            Field::Id,
+            crate::color::ColorSpec::parse("blue").expect("parse"),
+        );
+        assert_eq!(colors.paint(Field::Id, "1."), "\x1b[38;5;4m1.\x1b[0m");
+        // A field with no spec is unchanged.
+        assert_eq!(colors.paint(Field::Message, "hi"), "hi");
     }
 
     #[test]

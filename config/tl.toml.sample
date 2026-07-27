@@ -116,3 +116,23 @@ push_url = "git@example.com:alice/timeline.git"
 #
 # Default: "↩"
 # kind_reply_char = "↩"
+
+# Master switch for the colors used in the `tl list` table. When true, colors
+# are only emitted when stdout is a terminal. The `--no-color` and
+# `--force-color` flags always override this value.
+#
+# Default: true.
+# color = true
+
+# Per-field colors for the `tl list` table. Keys are field names (id, date,
+# user, kind, kind_char, message, account, commit, repo, message_id, parent)
+# and values are `foreground,background,modifier` specifications. Colors may
+# be named (red, bright_blue, ...) or numeric 256-color indices; modifiers may
+# be bold, dim, italic, underline, blink, reverse, hidden, strikethrough.
+# The `--color-<field>` flags override these values.
+#
+# Default: an empty map (built-in defaults apply).
+# [list.colors]
+# user = "cyan"
+# kind_char = "yellow,bold"
+# id = "bold"

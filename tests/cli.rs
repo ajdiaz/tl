@@ -880,3 +880,53 @@ fn list_fields_select_columns() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown field"));
 }
+
+#[test]
+fn list_color_flags_control_ansi() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "colorful"]);
+
+    // --force-color emits ANSI codes even though stdout is not a terminal.
+    let forced = ok(&data, &config, &["list", "--force-color"]);
+    assert!(forced.contains('\x1b'), "forced:\n{forced:?}");
+
+    // --no-color strips them even with --force-color.
+    let none = ok(&data, &config, &["list", "--no-color", "--force-color"]);
+    assert!(!none.contains('\x1b'), "none:\n{none:?}");
+    assert!(none.contains("colorful"), "none:\n{none}");
+
+    // Default (no flags, not a terminal) emits no codes.
+    let plain = ok(&data, &config, &["list"]);
+    assert!(!plain.contains('\x1b'), "plain:\n{plain:?}");
+
+    // Per-field color override changes the user column color.
+    let custom = ok(
+        &data,
+        &config,
+        &["list", "--force-color", "--color-user", "red,bold"],
+    );
+    assert!(custom.contains("\x1b[38;5;1;1m"), "custom:\n{custom:?}");
+}
+
+#[test]
+fn list_bad_color_spec_fails() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "x"]);
+    let out = tl(&data, &config, &["list", "--color-user", "chartreuse"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown color"));
+}
