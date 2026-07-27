@@ -153,6 +153,11 @@ pub struct List {
     /// specifications.
     #[serde(default)]
     pub colors: BTreeMap<String, String>,
+    /// Number of spaces to indent each reply nesting level in the table.
+    ///
+    /// The CLI `--reply-indent` flag overrides this value.
+    #[serde(default)]
+    pub reply_indent: Option<usize>,
 }
 
 impl Config {
@@ -394,6 +399,7 @@ mod tests {
             "kind_reply_char",
             "color",
             "colors",
+            "reply_indent",
         ] {
             assert!(
                 sample_raw.contains(key),
@@ -422,6 +428,7 @@ mod tests {
         full.list
             .colors
             .insert("user".to_string(), "cyan".to_string());
+        full.list.reply_indent = Some(4);
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
@@ -451,6 +458,7 @@ mod tests {
             round.list.colors.get("user").map(String::as_str),
             Some("cyan")
         );
+        assert_eq!(round.list.reply_indent, Some(4));
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

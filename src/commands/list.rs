@@ -63,6 +63,8 @@ pub struct Post {
     pub source: String,
     /// Pull URL of the repository the post lives in (used for message ids).
     pub repo_url: String,
+    /// Reply nesting depth (0 for top-level posts, 1 for direct replies, …).
+    pub depth: usize,
     /// The underlying commit.
     pub commit: Commit,
 }
@@ -349,6 +351,7 @@ impl TableColors {
 /// * `kind_chars` — the characters used for the [`Field::KindChar`] column.
 /// * `colors` — the per-field colors to apply.
 /// * `fields` — the columns to print, in order.
+/// * `reply_indent` — number of spaces to indent each reply nesting level.
 ///
 /// # Returns
 ///
@@ -359,19 +362,25 @@ pub fn render_row(
     kind_chars: &KindChars,
     colors: &TableColors,
     fields: &[Field],
+    reply_indent: usize,
 ) -> String {
-    fields
-        .iter()
-        .map(|f| colors.paint(*f, &f.render(post, date_format, kind_chars)))
-        .collect::<Vec<_>>()
-        .join("  ")
+    let indent = " ".repeat(post.depth * reply_indent);
+    format!(
+        "{indent}{}",
+        fields
+            .iter()
+            .map(|f| colors.paint(*f, &f.render(post, date_format, kind_chars)))
+            .collect::<Vec<_>>()
+            .join("  ")
+    )
 }
 
 /// Render posts as vertically aligned table rows.
 ///
 /// Every column is padded (left-aligned) to the width of its widest cell, so
 /// the fields line up across rows. The last column is left unpadded. Cells
-/// are painted with their per-field color.
+/// are painted with their per-field color. Replies are prefixed with
+/// `depth * reply_indent` spaces so threads are visually nested.
 ///
 /// # Arguments
 ///
@@ -380,6 +389,7 @@ pub fn render_row(
 /// * `kind_chars` — the characters used for the [`Field::KindChar`] column.
 /// * `colors` — the per-field colors to apply.
 /// * `fields` — the columns to print, in order.
+/// * `reply_indent` — number of spaces to indent each reply nesting level.
 ///
 /// # Returns
 ///
@@ -390,6 +400,7 @@ pub fn render_table(
     kind_chars: &KindChars,
     colors: &TableColors,
     fields: &[Field],
+    reply_indent: usize,
 ) -> Vec<String> {
     let cells: Vec<Vec<String>> = posts
         .iter()
@@ -413,8 +424,11 @@ pub fn render_table(
 
     cells
         .iter()
-        .map(|row| {
-            row.iter()
+        .enumerate()
+        .map(|(row_idx, row)| {
+            let indent = " ".repeat(posts[row_idx].depth * reply_indent);
+            let line = row
+                .iter()
                 .enumerate()
                 .map(|(col, cell)| {
                     let padded = if col + 1 == fields.len() {
@@ -426,7 +440,8 @@ pub fn render_table(
                     colors.paint(fields[col], &padded)
                 })
                 .collect::<Vec<_>>()
-                .join("  ")
+                .join("  ");
+            format!("{indent}{line}")
         })
         .collect()
 }
@@ -674,7 +689,7 @@ fn thread_posts(posts: &mut Vec<Post>, show_orphans: bool) {
         let is_root =
             all[i].commit.kind() != crate::git::PostKind::Reply || (show_orphans && orphan[i]);
         if is_root {
-            emit_thread(i, &all, &children, &mut emitted, &mut threaded);
+            emit_thread(i, 0, &all, &children, &mut emitted, &mut threaded);
         }
     }
     *posts = threaded;
@@ -682,15 +697,19 @@ fn thread_posts(posts: &mut Vec<Post>, show_orphans: bool) {
 
 /// Recursively append a post and its (already newest-first) replies.
 ///
+/// Each reply carries its nesting `depth`, used to indent the table row.
+///
 /// # Arguments
 ///
 /// * `i` — the index of the post to emit.
+/// * `depth` — the nesting depth of this post (0 for roots).
 /// * `all` — all collected posts.
 /// * `children` — child indices per parent.
 /// * `emitted` — which posts have already been placed.
 /// * `out` — the threaded output being built.
 fn emit_thread(
     i: usize,
+    depth: usize,
     all: &[Post],
     children: &[Vec<usize>],
     emitted: &mut [bool],
@@ -700,9 +719,11 @@ fn emit_thread(
         return;
     }
     emitted[i] = true;
-    out.push(all[i].clone());
+    let mut post = all[i].clone();
+    post.depth = depth;
+    out.push(post);
     for &child in &children[i] {
-        emit_thread(child, all, children, emitted, out);
+        emit_thread(child, depth + 1, all, children, emitted, out);
     }
 }
 
@@ -737,6 +758,7 @@ fn collect_posts(
             id: 0,
             source: repo.to_string(),
             repo_url: repo_url.clone(),
+            depth: 0,
             commit,
         });
     }
@@ -757,6 +779,7 @@ fn collect_posts(
                     id: 0,
                     source: source.clone(),
                     repo_url: url.to_string(),
+                    depth: 0,
                     commit,
                 });
             }
@@ -878,6 +901,7 @@ mod tests {
             id: 0,
             source: "main".into(),
             repo_url: url.into(),
+            depth: 0,
             commit: Commit {
                 hash: hash.into(),
                 author: "a".into(),
@@ -1005,6 +1029,7 @@ mod tests {
             &KindChars::default(),
             &TableColors::default(),
             &Field::defaults(),
+            0,
         );
         assert_eq!(row, "3.  2026-01-01 10:00:00  main  ✎  hello world");
     }
@@ -1020,6 +1045,7 @@ mod tests {
             &KindChars::default(),
             &TableColors::default(),
             &Field::parse("id,account,commit,repo,message_id").expect("parse"),
+            0,
         );
         let account = crate::ids::user_id(url);
         let expected = format!(
@@ -1039,6 +1065,7 @@ mod tests {
             &KindChars::default(),
             &TableColors::default(),
             &Field::parse("kind,message,parent").expect("parse"),
+            0,
         );
         assert_eq!(
             row,
@@ -1059,7 +1086,8 @@ mod tests {
                 DEFAULT_DATE_FORMAT,
                 &chars,
                 &TableColors::default(),
-                &fields
+                &fields,
+                0
             ),
             "✎"
         );
@@ -1069,7 +1097,8 @@ mod tests {
                 DEFAULT_DATE_FORMAT,
                 &chars,
                 &TableColors::default(),
-                &fields
+                &fields,
+                0
             ),
             "↩"
         );
@@ -1080,7 +1109,8 @@ mod tests {
                 DEFAULT_DATE_FORMAT,
                 &custom,
                 &TableColors::default(),
-                &fields
+                &fields,
+                0
             ),
             "P"
         );
@@ -1090,7 +1120,8 @@ mod tests {
                 DEFAULT_DATE_FORMAT,
                 &custom,
                 &TableColors::default(),
-                &fields
+                &fields,
+                0
             ),
             "R"
         );
@@ -1110,6 +1141,7 @@ mod tests {
             &KindChars::default(),
             &TableColors::default(),
             &Field::parse("id,user,message").expect("parse"),
+            0,
         );
 
         // The id column is width 2 ("1.", "2."), the user column is padded to
@@ -1120,6 +1152,43 @@ mod tests {
         let c0 = rows[0].find("main").expect("main in row 0");
         let c1 = rows[1].find("main").expect("main in row 1");
         assert_eq!(c0, c1);
+    }
+
+    #[test]
+    fn render_table_indents_replies_by_depth() {
+        let url = "https://example.com/a.git";
+        let mut posts = vec![
+            post("01", "orig", url, "original"),
+            reply_to("02", "r1", url, "orig", "first reply"),
+            reply_to("03", "r2", url, "r1", "nested reply"),
+        ];
+        thread_posts(&mut posts, false);
+        let fields = Field::parse("message").expect("parse");
+        let colors = TableColors::default();
+
+        let rows = render_table(
+            &posts,
+            DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
+            &colors,
+            &fields,
+            2,
+        );
+        assert_eq!(rows[0], "original");
+        assert_eq!(rows[1], "  first reply");
+        assert_eq!(rows[2], "    nested reply");
+
+        // Custom indent width.
+        let rows = render_table(
+            &posts,
+            DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
+            &colors,
+            &fields,
+            4,
+        );
+        assert_eq!(rows[1], "    first reply");
+        assert_eq!(rows[2], "        nested reply");
     }
 
     #[test]
@@ -1141,6 +1210,7 @@ mod tests {
             &KindChars::default(),
             &colors,
             &fields,
+            0,
         )
         .pop()
         .expect("row");
@@ -1156,6 +1226,7 @@ mod tests {
             &KindChars::default(),
             &plain,
             &fields,
+            0,
         )
         .pop()
         .expect("row");

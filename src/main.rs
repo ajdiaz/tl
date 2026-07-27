@@ -184,6 +184,9 @@ struct ListArgs {
     /// Color for the `parent` column.
     #[arg(long)]
     color_parent: Option<String>,
+    /// Number of spaces to indent each reply nesting level.
+    #[arg(long)]
+    reply_indent: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -293,12 +296,14 @@ fn run() -> Result<ExitCode> {
                     };
                     let kind_chars = resolve_kind_chars(&args, &config);
                     let colors = resolve_table_colors(&args, &config, no_color, force_color)?;
+                    let reply_indent = args.reply_indent.or(config.list.reply_indent).unwrap_or(2);
                     for row in commands::list::render_table(
                         &posts,
                         &date_format,
                         &kind_chars,
                         &colors,
                         &fields,
+                        reply_indent,
                     ) {
                         println!("{row}");
                     }

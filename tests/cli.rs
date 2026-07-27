@@ -930,3 +930,52 @@ fn list_bad_color_spec_fails() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown color"));
 }
+
+#[test]
+fn list_reply_indent_nests_replies() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let timeline = default_timeline(&data);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "parent post"]);
+    ok(&data, &config, &["reply", "1", "a reply"]);
+
+    // Default indent is 2 spaces per nesting level, prefixed to the reply row.
+    let default = ok(&data, &config, &["list"]);
+    let reply_line = default
+        .lines()
+        .find(|l| l.contains("a reply"))
+        .expect("reply line");
+    assert!(
+        reply_line.starts_with("  "),
+        "default reply: {reply_line:?}"
+    );
+
+    // --reply-indent overrides the width.
+    let wide = ok(&data, &config, &["list", "--reply-indent", "6"]);
+    let reply_line = wide
+        .lines()
+        .find(|l| l.contains("a reply"))
+        .expect("reply line");
+    assert!(
+        reply_line.starts_with("      "),
+        "wide reply: {reply_line:?}"
+    );
+
+    // The parent is never indented.
+    let parent_line = wide
+        .lines()
+        .find(|l| l.contains("parent post"))
+        .expect("parent line");
+    assert!(
+        !parent_line.starts_with(' '),
+        "parent line: {parent_line:?}"
+    );
+    assert!(timeline.exists());
+}

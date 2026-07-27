@@ -69,9 +69,11 @@ newest first. Each message shows its type (\(lqpost\(rq, \(lqfollow\(rq or
 sequential id (1-based, newest first) that can be used later to reference the
 post.
 .PP
-Replies are threaded directly below the message they answer. A reply whose
-original message is missing from every local or followed timeline is dropped
-unless
+Replies are threaded directly below the message they answer, indented by two
+spaces per nesting level (tunable with
+.BR \-\-reply\-indent ).
+A reply whose original message is missing from every local or followed
+timeline is dropped unless
 .B \-\-show\-orphans
 is given.
 .TP
@@ -116,6 +118,9 @@ Character used to render follows in the table (default
 .BI "\-\-kind\-reply\-char " CHAR
 Character used to render replies in the table (default
 .BR ↩ ).
+.TP
+.BI "\-\-reply\-indent " N
+Spaces used to indent each reply nesting level in the table (default 2).
 .TP
 .BI "\-\-color\-" FIELD " " SPEC
 Color of a table column, as

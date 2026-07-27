@@ -136,3 +136,9 @@ push_url = "git@example.com:alice/timeline.git"
 # user = "cyan"
 # kind_char = "yellow,bold"
 # id = "bold"
+
+# Number of spaces used to indent each reply nesting level in the `tl list`
+# table. The `--reply-indent` flag overrides this value.
+#
+# Default: 2.
+# reply_indent = 2

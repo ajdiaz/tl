@@ -186,8 +186,10 @@ Replies show only their text: the `reply <sha3>:<commit>` link that identifies
 the parent is hidden from the output and used only to build the thread.
 
 **Replies are threaded**: a `reply` is shown directly below the message it
-answers. A reply whose original message is not present in any followed or local
-timeline is hidden by default; pass `--show-orphans` to see it.
+answers, indented by two spaces per nesting level (tune it with
+`--reply-indent <N>`). A reply whose original message is not present in any
+followed or local timeline is hidden by default; pass `--show-orphans` to see
+it.
 
 By default post dates are rendered as `YYYY-mm-dd HH:MM:ss`. Pass a
 `strftime`-style format to change it:
@@ -211,6 +213,7 @@ Options:
 | `--kind-follow-char <C>` | Character used to render follows in the table.        |
 | `--kind-reply-char <C>` | Character used to render replies in the table.        |
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
+| `--reply-indent <N>`     | Spaces to indent each reply nesting level (default 2).   |
 
 Table colors are only emitted when stdout is a terminal. Override with
 `--force-color` (always) or `--no-color` (never):

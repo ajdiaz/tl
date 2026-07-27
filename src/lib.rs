@@ -135,6 +135,9 @@
 //!   `strikethrough`. Applies to every field (`id`, `date`, `user`, `kind`,
 //!   `kind_char`, `message`, `account`, `commit`, `repo`, `message_id`,
 //!   `parent`). See [`color`].
+//! * `--reply-indent <N>` — number of spaces to indent each reply nesting
+//!   level in the table (default 2). The `[list] reply_indent` config value is
+//!   used when the flag is absent.
 //!
 //! Colors are emitted only when stdout is a terminal, unless overridden with
 //! the global `--force-color` (always emit) or `--no-color` (never emit)

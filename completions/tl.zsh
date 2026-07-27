@@ -60,6 +60,7 @@ _tl() {
                         '--kind-post-char[Character used to render posts in the table]:char:' \
                         '--kind-follow-char[Character used to render follows in the table]:char:' \
                         '--kind-reply-char[Character used to render replies in the table]:char:' \
+                        '--reply-indent[Spaces to indent each reply nesting level]:N:' \
                         '--color-id[Color of the id column]:spec:' \
                         '--color-date[Color of the date column]:spec:' \
                         '--color-user[Color of the user column]:spec:' \
