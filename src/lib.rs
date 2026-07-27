@@ -119,10 +119,15 @@
 //!   emits an array of posts with `id`, `source`, `kind`, `date`, `message`,
 //!   `message_id`, and (for replies) `parent_id`.
 //! * `--fields <FIELDS>` — comma-separated columns for the table output.
-//!   Defaults to `id,date,user,kind,message`; additional fields include
-//!   `account` (SHA3 user id), `commit` (commit hash), `repo` (pull URL),
-//!   `message_id` and `parent`. Columns are padded to the width of their
-//!   widest value so the table aligns vertically.
+//!   Defaults to `id,date,user,kind_char,message`; additional fields include
+//!   `kind` (the kind name), `account` (SHA3 user id), `commit` (commit hash),
+//!   `repo` (pull URL), `message_id` and `parent`. Columns are padded to the
+//!   width of their widest value so the table aligns vertically.
+//! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
+//!   — the Unicode character used to render each message kind in the table
+//!   (the `kind_char` field). Defaults are `✎`, `➕` and `↩`; the `[list]`
+//!   config values `kind_post_char`, `kind_follow_char` and `kind_reply_char`
+//!   are used when the flags are absent.
 //!
 //! ### `post`
 //!

@@ -55,6 +55,9 @@ _tl() {
                         '--show-orphans[Keep replies whose original message is missing]' \
                         '--format[Output format]:format:(table json)' \
                         '--fields[Comma-separated columns for the table]:fields:' \
+                        '--kind-post-char[Character used to render posts in the table]:char:' \
+                        '--kind-follow-char[Character used to render follows in the table]:char:' \
+                        '--kind-reply-char[Character used to render replies in the table]:char:' \
                         '--help[Print help information]'
                     ;;
                 post)

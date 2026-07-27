@@ -133,6 +133,15 @@ struct ListArgs {
     /// `id,date,user,kind,message,account,commit`.
     #[arg(long)]
     fields: Option<String>,
+    /// Character used to render posts in the table.
+    #[arg(long)]
+    kind_post_char: Option<char>,
+    /// Character used to render follows in the table.
+    #[arg(long)]
+    kind_follow_char: Option<char>,
+    /// Character used to render replies in the table.
+    #[arg(long)]
+    kind_reply_char: Option<char>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -238,7 +247,10 @@ fn run() -> Result<ExitCode> {
                         Some(spec) => commands::list::Field::parse(spec)?,
                         None => commands::list::Field::defaults(),
                     };
-                    for row in commands::list::render_table(&posts, &date_format, &fields) {
+                    let kind_chars = resolve_kind_chars(&args, &config);
+                    for row in
+                        commands::list::render_table(&posts, &date_format, &kind_chars, &fields)
+                    {
                         println!("{row}");
                     }
                 }
@@ -281,6 +293,27 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Resolve the characters used to render message kinds in the table.
+///
+/// The `--kind-X-char` flags win over the `[list]` config values, which in
+/// turn win over the Unicode defaults.
+///
+/// # Arguments
+///
+/// * `args` — the parsed `list` arguments.
+/// * `config` — the configuration holding possible `[list]` overrides.
+///
+/// # Returns
+///
+/// The effective character set.
+fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindChars {
+    commands::list::KindChars::from_options(
+        args.kind_post_char.or(config.list.kind_post_char),
+        args.kind_follow_char.or(config.list.kind_follow_char),
+        args.kind_reply_char.or(config.list.kind_reply_char),
+    )
 }
 
 /// The repository name used by `create` when none is given.

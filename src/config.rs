@@ -129,6 +129,18 @@ pub struct List {
     /// The CLI `--show-orphans` flag, when given, enables this regardless of
     /// the config value.
     pub show_orphans: Option<bool>,
+    /// Character used to render posts in the table.
+    ///
+    /// The CLI `--kind-post-char` flag overrides this value.
+    pub kind_post_char: Option<char>,
+    /// Character used to render follows in the table.
+    ///
+    /// The CLI `--kind-follow-char` flag overrides this value.
+    pub kind_follow_char: Option<char>,
+    /// Character used to render replies in the table.
+    ///
+    /// The CLI `--kind-reply-char` flag overrides this value.
+    pub kind_reply_char: Option<char>,
 }
 
 impl Config {
@@ -365,6 +377,9 @@ mod tests {
             "push_url",
             "date_format",
             "show_orphans",
+            "kind_post_char",
+            "kind_follow_char",
+            "kind_reply_char",
         ] {
             assert!(
                 sample_raw.contains(key),
@@ -386,6 +401,9 @@ mod tests {
         repo.set_alias("abc", "bob");
         full.list.date_format = Some("%Y/%m/%d".into());
         full.list.show_orphans = Some(true);
+        full.list.kind_post_char = Some('P');
+        full.list.kind_follow_char = Some('F');
+        full.list.kind_reply_char = Some('R');
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
@@ -407,6 +425,9 @@ mod tests {
         );
         assert_eq!(round.date_format(), Some("%Y/%m/%d"));
         assert_eq!(round.list.show_orphans, Some(true));
+        assert_eq!(round.list.kind_post_char, Some('P'));
+        assert_eq!(round.list.kind_follow_char, Some('F'));
+        assert_eq!(round.list.kind_reply_char, Some('R'));
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

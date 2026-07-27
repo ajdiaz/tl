@@ -161,14 +161,18 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 
 ```console
 $ tl list
-1.  2026-08-01 15:25:30  alice  post    hello world 🌍
-2.  2026-08-01 15:20:00  bob    reply   nice one
-3.  2026-08-01 15:10:00  alice  follow  follow https://example.com/bob/timeline.git
-4.  2026-08-01 15:10:00  alice  post    first post!
+1.  2026-08-01 15:25:30  alice  ✎  hello world 🌍
+2.  2026-08-01 15:20:00  bob    ↩  nice one
+3.  2026-08-01 15:10:00  alice  ➕  follow https://example.com/bob/timeline.git
+4.  2026-08-01 15:10:00  alice  ✎  first post!
 ```
 
 Every column is padded to the width of its widest value, so the fields line up
-vertically.
+vertically. The kind is shown as a single Unicode character: `✎` for posts,
+`➕` for follows and `↩` for replies. Override them with
+`--kind-post-char`, `--kind-follow-char` and `--kind-reply-char` (or the
+matching `[list]` config values), or show the kind name with
+`--fields id,date,user,kind,message`.
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
@@ -203,6 +207,9 @@ Options:
 | `--show-orphans`       | Keep replies whose original message is missing.         |
 | `--format <FMT>`       | Output format: `table` (default) or `json`.             |
 | `--fields <FIELDS>`    | Comma-separated columns for the table output.           |
+| `--kind-post-char <C>` | Character used to render posts in the table.            |
+| `--kind-follow-char <C>` | Character used to render follows in the table.        |
+| `--kind-reply-char <C>` | Character used to render replies in the table.        |
 
 Ask for the timeline as JSON for scripting:
 
@@ -222,9 +229,10 @@ $ tl list --fields id,kind,message
 2.  reply   nice one
 ```
 
-Available fields: `id`, `date`, `user`, `kind`, `message` (the default set),
-plus `account` (SHA3 user id), `commit` (commit hash), `repo` (pull URL),
-`message_id`, and `parent` (the id of the post a reply answers).
+Available fields: `id`, `date`, `user`, `kind_char`, `message` (the default
+set), plus `kind` (the kind name), `account` (SHA3 user id), `commit` (commit
+hash), `repo` (pull URL), `message_id`, and `parent` (the id of the post a
+reply answers).
 
 ### 🌐 Global options
 

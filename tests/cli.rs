@@ -114,11 +114,10 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("bob's first post"), "list was:\n{list}");
     assert!(list.contains("bob"), "list was:\n{list}");
 
-    // Each message carries a type: the follow commit is a "follow", the posts
-    // are "post". Columns are aligned, so "post" is padded to the width of
-    // "follow".
-    assert!(list.contains("follow  follow"), "list was:\n{list}");
-    assert!(list.contains("post    hello world"), "list was:\n{list}");
+    // Each message carries a type, shown by default as a Unicode character:
+    // follows are ➕, posts are ✎.
+    assert!(list.contains("➕  follow"), "list was:\n{list}");
+    assert!(list.contains("✎  hello world"), "list was:\n{list}");
 
     // Each post is prefixed with a sequential id usable to reference it later.
     assert!(list.contains("1. "), "list was:\n{list}");
@@ -654,7 +653,7 @@ fn reply_is_threaded_under_parent() {
     // from the display, so only the reply text is shown.
     let list = ok(&data, &config, &["list"]);
     assert!(list.contains("original question"), "list was:\n{list}");
-    assert!(list.contains("reply  great answer"), "list was:\n{list}");
+    assert!(list.contains("↩  great answer"), "list was:\n{list}");
     assert!(list.contains("great answer"), "list was:\n{list}");
     let orig_pos = list.find("original question").expect("parent in list");
     let reply_pos = list.find("great answer").expect("reply in list");
@@ -853,12 +852,13 @@ fn list_fields_select_columns() {
     );
     ok(&data, &config, &["post", "field post"]);
 
-    // The default table shows id, date, user, kind and message.
+    // The default table shows id, date, user, kind_char and message.
     let default = ok(&data, &config, &["list"]);
     assert!(default.contains("1."), "default:\n{default}");
-    assert!(default.contains("post  field post"), "default:\n{default}");
+    assert!(default.contains("✎  field post"), "default:\n{default}");
 
-    // Custom fields restrict the printed columns.
+    // Custom fields restrict the printed columns; the kind name is available
+    // via the `kind` field.
     let custom = ok(&data, &config, &["list", "--fields", "id,kind,message"]);
     assert!(custom.contains("1.  post  field post"), "custom:\n{custom}");
     assert!(

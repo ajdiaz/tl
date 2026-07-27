@@ -22,3 +22,6 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l date-format -r -d 'strft
 complete -c tl -n '__fish_seen_subcommand_from list' -l show-orphans -d 'Keep replies whose original message is missing'
 complete -c tl -n '__fish_seen_subcommand_from list' -l format -r -a 'table json' -d 'Output format'
 complete -c tl -n '__fish_seen_subcommand_from list' -l fields -r -d 'Comma-separated columns for the table'
+complete -c tl -n '__fish_seen_subcommand_from list' -l kind-post-char -r -d 'Character used to render posts in the table'
+complete -c tl -n '__fish_seen_subcommand_from list' -l kind-follow-char -r -d 'Character used to render follows in the table'
+complete -c tl -n '__fish_seen_subcommand_from list' -l kind-reply-char -r -d 'Character used to render replies in the table'

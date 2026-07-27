@@ -78,6 +78,67 @@ impl Post {
     }
 }
 
+/// The Unicode characters used to render each message kind in the table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KindChars {
+    /// Character for ordinary posts.
+    pub post: char,
+    /// Character for follows.
+    pub follow: char,
+    /// Character for replies.
+    pub reply: char,
+}
+
+impl Default for KindChars {
+    /// `✎` for posts, `➕` for follows and `↩` for replies.
+    fn default() -> Self {
+        KindChars {
+            post: '✎',
+            follow: '➕',
+            reply: '↩',
+        }
+    }
+}
+
+impl KindChars {
+    /// Build the character set, overriding the defaults with any given values.
+    ///
+    /// # Arguments
+    ///
+    /// * `post` — optional override for posts.
+    /// * `follow` — optional override for follows.
+    /// * `reply` — optional override for replies.
+    ///
+    /// # Returns
+    ///
+    /// The merged character set.
+    pub fn from_options(post: Option<char>, follow: Option<char>, reply: Option<char>) -> Self {
+        let base = KindChars::default();
+        KindChars {
+            post: post.unwrap_or(base.post),
+            follow: follow.unwrap_or(base.follow),
+            reply: reply.unwrap_or(base.reply),
+        }
+    }
+
+    /// The character for a given kind.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` — the message kind.
+    ///
+    /// # Returns
+    ///
+    /// The configured character for that kind.
+    pub fn char_for(&self, kind: crate::git::PostKind) -> char {
+        match kind {
+            crate::git::PostKind::Post => self.post,
+            crate::git::PostKind::Follow => self.follow,
+            crate::git::PostKind::Reply => self.reply,
+        }
+    }
+}
+
 /// A selectable column of the `tl list` table output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -89,6 +150,8 @@ pub enum Field {
     User,
     /// Message kind: `post`, `follow` or `reply`.
     Kind,
+    /// A single Unicode character representing the message kind.
+    KindChar,
     /// The message text (replies hide their parent link).
     Message,
     /// The SHA3 user id of the repository (digest of its pull URL).
@@ -106,20 +169,22 @@ pub enum Field {
 impl Field {
     /// The default set of fields printed by `tl list`.
     ///
+    /// The kind is shown as its Unicode character rather than its name.
+    ///
     /// # Returns
     ///
-    /// The default columns: id, date, user, kind and message.
+    /// The default columns: id, date, user, kind_char and message.
     pub fn defaults() -> Vec<Field> {
         vec![
             Field::Id,
             Field::Date,
             Field::User,
-            Field::Kind,
+            Field::KindChar,
             Field::Message,
         ]
     }
 
-    /// Parse a comma-separated field list, e.g. `id,date,user,kind,message`.
+    /// Parse a comma-separated field list, e.g. `id,date,user,kind_char,message`.
     ///
     /// Unknown names yield an error listing the valid ones.
     ///
@@ -139,6 +204,7 @@ impl Field {
                 "date" => Ok(Field::Date),
                 "user" => Ok(Field::User),
                 "kind" => Ok(Field::Kind),
+                "kind_char" => Ok(Field::KindChar),
                 "message" => Ok(Field::Message),
                 "account" => Ok(Field::Account),
                 "commit" => Ok(Field::Commit),
@@ -146,7 +212,7 @@ impl Field {
                 "message_id" => Ok(Field::MessageId),
                 "parent" => Ok(Field::Parent),
                 other => Err(anyhow::anyhow!(
-                    "unknown field `{other}` (valid: id, date, user, kind, message, account, commit, repo, message_id, parent)"
+                    "unknown field `{other}` (valid: id, date, user, kind, kind_char, message, account, commit, repo, message_id, parent)"
                 )),
             })
             .collect()
@@ -159,16 +225,18 @@ impl Field {
     /// * `self` — the field to render.
     /// * `post` — the post to read the value from.
     /// * `date_format` — the `strftime` format used for [`Field::Date`].
+    /// * `kind_chars` — the characters used for [`Field::KindChar`].
     ///
     /// # Returns
     ///
     /// The rendered value.
-    pub fn render(&self, post: &Post, date_format: &str) -> String {
+    pub fn render(&self, post: &Post, date_format: &str, kind_chars: &KindChars) -> String {
         match self {
             Field::Id => format!("{}.", post.id),
             Field::Date => format_date(&post.commit.date, date_format),
             Field::User => post.source.clone(),
             Field::Kind => post.commit.kind().to_string(),
+            Field::KindChar => kind_chars.char_for(post.commit.kind()).to_string(),
             Field::Message => post.commit.display_message().to_string(),
             Field::Account => crate::ids::user_id(&post.repo_url),
             Field::Commit => post.commit.hash.clone(),
@@ -191,15 +259,21 @@ impl Field {
 ///
 /// * `post` — the post to render.
 /// * `date_format` — the `strftime` format used for the date field.
+/// * `kind_chars` — the characters used for the [`Field::KindChar`] column.
 /// * `fields` — the columns to print, in order.
 ///
 /// # Returns
 ///
 /// The rendered table row.
-pub fn render_row(post: &Post, date_format: &str, fields: &[Field]) -> String {
+pub fn render_row(
+    post: &Post,
+    date_format: &str,
+    kind_chars: &KindChars,
+    fields: &[Field],
+) -> String {
     fields
         .iter()
-        .map(|f| f.render(post, date_format))
+        .map(|f| f.render(post, date_format, kind_chars))
         .collect::<Vec<_>>()
         .join("  ")
 }
@@ -213,15 +287,26 @@ pub fn render_row(post: &Post, date_format: &str, fields: &[Field]) -> String {
 ///
 /// * `posts` — the posts to render.
 /// * `date_format` — the `strftime` format used for the date field.
+/// * `kind_chars` — the characters used for the [`Field::KindChar`] column.
 /// * `fields` — the columns to print, in order.
 ///
 /// # Returns
 ///
 /// One aligned row per post.
-pub fn render_table(posts: &[Post], date_format: &str, fields: &[Field]) -> Vec<String> {
+pub fn render_table(
+    posts: &[Post],
+    date_format: &str,
+    kind_chars: &KindChars,
+    fields: &[Field],
+) -> Vec<String> {
     let cells: Vec<Vec<String>> = posts
         .iter()
-        .map(|p| fields.iter().map(|f| f.render(p, date_format)).collect())
+        .map(|p| {
+            fields
+                .iter()
+                .map(|f| f.render(p, date_format, kind_chars))
+                .collect()
+        })
         .collect();
 
     let widths: Vec<usize> = (0..fields.len())
@@ -821,8 +906,13 @@ mod tests {
         let url = "https://example.com/a.git";
         let mut p = post("01", "abc", url, "hello world");
         p.id = 3;
-        let row = render_row(&p, DEFAULT_DATE_FORMAT, &Field::defaults());
-        assert_eq!(row, "3.  2026-01-01 10:00:00  main  post  hello world");
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
+            &Field::defaults(),
+        );
+        assert_eq!(row, "3.  2026-01-01 10:00:00  main  ✎  hello world");
     }
 
     #[test]
@@ -833,6 +923,7 @@ mod tests {
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
             &Field::parse("id,account,commit,repo,message_id").expect("parse"),
         );
         let account = crate::ids::user_id(url);
@@ -850,11 +941,38 @@ mod tests {
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
             &Field::parse("kind,message,parent").expect("parse"),
         );
         assert_eq!(
             row,
             format!("reply  nice one  {}", crate::git::message_id(url, "abc"))
+        );
+    }
+
+    #[test]
+    fn render_row_shows_kind_chars() {
+        let url = "https://example.com/a.git";
+        let post_p = post("01", "p1", url, "a post");
+        let reply_p = reply_to("02", "r1", url, "p1", "a reply");
+        let fields = Field::parse("kind_char").expect("parse");
+        let chars = KindChars::default();
+        assert_eq!(
+            render_row(&post_p, DEFAULT_DATE_FORMAT, &chars, &fields),
+            "✎"
+        );
+        assert_eq!(
+            render_row(&reply_p, DEFAULT_DATE_FORMAT, &chars, &fields),
+            "↩"
+        );
+        let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'));
+        assert_eq!(
+            render_row(&post_p, DEFAULT_DATE_FORMAT, &custom, &fields),
+            "P"
+        );
+        assert_eq!(
+            render_row(&reply_p, DEFAULT_DATE_FORMAT, &custom, &fields),
+            "R"
         );
     }
 
@@ -869,6 +987,7 @@ mod tests {
         let rows = render_table(
             &[p1, p2],
             DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
             &Field::parse("id,user,message").expect("parse"),
         );
 

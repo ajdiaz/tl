@@ -47,7 +47,7 @@ _tl() {
         list)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --date-format --show-orphans --format --fields --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--limit --user-only --reverse --date-format --show-orphans --format --fields --kind-post-char --kind-follow-char --kind-reply-char --help" -- "${cur}") )
                     return 0
                     ;;
             esac
