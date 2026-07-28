@@ -115,6 +115,24 @@ pub struct Config {
     /// Options for the `list` command.
     #[serde(default)]
     pub list: List,
+    /// Options for signing posts.
+    #[serde(default)]
+    pub sign: Sign,
+}
+
+/// Options for signing posts with the external `pqp` tool.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Sign {
+    /// Path to the `pqp` binary used to sign and verify posts.
+    ///
+    /// The `--signer` flag overrides the key, but this selects the program.
+    #[serde(default)]
+    pub program: Option<String>,
+    /// The PQP key ID or user ID used to sign posts by default.
+    ///
+    /// The `--signer` flag on `tl post` / `tl reply` overrides this value.
+    #[serde(default)]
+    pub key: Option<String>,
 }
 
 /// Options that tune the `list` command.
@@ -281,6 +299,24 @@ impl Config {
     pub fn date_format(&self) -> Option<&str> {
         self.list.date_format.as_deref()
     }
+
+    /// The path to the `pqp` binary used for signing.
+    ///
+    /// # Returns
+    ///
+    /// The configured program path, or the default `pqp`.
+    pub fn sign_program(&self) -> &str {
+        self.sign.program.as_deref().unwrap_or("pqp")
+    }
+
+    /// The default PQP key used to sign posts, if configured.
+    ///
+    /// # Returns
+    ///
+    /// `Some(key)` when a signing key is configured.
+    pub fn sign_key(&self) -> Option<&str> {
+        self.sign.key.as_deref()
+    }
 }
 
 #[cfg(test)]
@@ -400,6 +436,9 @@ mod tests {
             "color",
             "colors",
             "reply_indent",
+            "program",
+            "key",
+            "[sign]",
         ] {
             assert!(
                 sample_raw.contains(key),
@@ -429,6 +468,8 @@ mod tests {
             .colors
             .insert("user".to_string(), "cyan".to_string());
         full.list.reply_indent = Some(4);
+        full.sign.program = Some("pqp".into());
+        full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
@@ -459,6 +500,8 @@ mod tests {
             Some("cyan")
         );
         assert_eq!(round.list.reply_indent, Some(4));
+        assert_eq!(round.sign_program(), "pqp");
+        assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

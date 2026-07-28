@@ -159,6 +159,24 @@
 //!
 //! * `<MESSAGE>` — the post content (the commit message, required).
 //! * `--attach <FILE>` — a file to attach to the post; may be repeated.
+//! * `--sign` — sign the post with a post-quantum (PQP / ML-DSA) signature,
+//!   embedded in the commit as a `gpgsig` header.
+//! * `--signer <KEY>` — the PQP key ID or user ID to sign with (overrides the
+//!   `[sign] key` config value).
+//!
+//! ### `verify`
+//!
+//! Verifies the signature of a post shown in `tl list`, identified by its
+//! sequential id. The commit's `gpgsig` header is checked with the external
+//! `pqp` tool (see [`sign`] and the `[sign]` config section).
+//!
+//! ```text
+//! tl verify 3
+//! ```
+//!
+//! Options:
+//!
+//! * `<ID>` — the sequential id of the post to verify.
 //!
 //! ### `reply`
 //!
@@ -216,7 +234,8 @@
 //!
 //! The configuration file lives at `$XDG_CONFIG_HOME/tl/tl.toml` (or
 //! `~/.config/tl/tl.toml`). See [`config`] for the schema. A sample file is
-//! shipped at `config/tl.toml.sample` in the repository.
+//! shipped at `config/tl.toml.sample` in the repository. The `[sign]` section
+//! configures the `pqp` program path and the default signing key.
 //!
 //! ## Storage layout
 //!
@@ -252,3 +271,4 @@ pub mod config;
 pub mod git;
 pub mod ids;
 pub mod paths;
+pub mod sign;

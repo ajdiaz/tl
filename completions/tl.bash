@@ -4,7 +4,7 @@ _tl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    commands="create follow git info list post reply reset sync"
+    commands="create follow git info list post reply reset sync verify"
     global_opts="--config --data --repo --no-color --force-color --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
@@ -55,7 +55,7 @@ _tl() {
         post)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--attach --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--attach --sign --signer --help" -- "${cur}") )
                     return 0
                     ;;
             esac
@@ -63,7 +63,15 @@ _tl() {
         reply)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--attach --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--attach --sign --signer --help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        verify)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--help" -- "${cur}") )
                     return 0
                     ;;
             esac

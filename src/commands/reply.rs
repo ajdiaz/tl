@@ -15,6 +15,20 @@ use crate::config::Config;
 use crate::git::Git;
 use crate::paths::Paths;
 
+/// Options that shape a reply.
+#[derive(Default)]
+pub struct ReplyOptions {
+    /// The sequential id (from `tl list`) of the post being replied to.
+    pub id: usize,
+    /// The reply content (the commit subject text).
+    pub message: String,
+    /// Paths of files to copy into the reply before committing.
+    pub attachments: Vec<PathBuf>,
+    /// When given, the reply is signed and the signature embedded as a
+    /// `gpgsig` header in the commit.
+    pub signer: Option<Box<dyn crate::sign::Signer>>,
+}
+
 /// Post a reply to a message shown in `tl list`.
 ///
 /// # Arguments
@@ -23,9 +37,7 @@ use crate::paths::Paths;
 /// * `paths` — resolved filesystem layout.
 /// * `config` — configuration holding the repositories and display names.
 /// * `repo` — the name of the repository to post the reply in.
-/// * `id` — the sequential id (from `tl list`) of the post being replied to.
-/// * `message` — the reply content (the commit subject text).
-/// * `attachments` — paths of files to copy into the reply before committing.
+/// * `options` — the reply options (id, message, attachments, signer).
 ///
 /// # Returns
 ///
@@ -35,10 +47,14 @@ pub fn run(
     paths: &Paths,
     config: &Config,
     repo: &str,
-    id: usize,
-    message: &str,
-    attachments: &[PathBuf],
+    options: ReplyOptions,
 ) -> Result<()> {
+    let ReplyOptions {
+        id,
+        message,
+        attachments,
+        signer,
+    } = options;
     let timeline = paths.timeline(repo);
     if !timeline.exists() {
         bail!(
@@ -53,16 +69,22 @@ pub fn run(
 
     let subject = format!("{}{parent_id} {message}", crate::git::REPLY_PREFIX);
     let post_dir = crate::commands::post::unique_dir();
-    for src in attachments {
+    for src in &attachments {
         let rel = crate::commands::post::copy_attachment(src, &timeline, &post_dir)
             .with_context(|| format!("cannot attach `{}`", src.display()))?;
         git.add(&timeline, &rel)
             .with_context(|| format!("cannot stage `{}`", src.display()))?;
     }
 
-    git.commit(&timeline, &subject)
-        .with_context(|| format!("cannot post reply `{message}`"))?;
-    eprintln!("replied to {parent_id}: {message}");
+    if let Some(signer) = signer {
+        crate::git::commit_signed(git, &timeline, &subject, signer.as_ref())
+            .with_context(|| format!("cannot sign reply `{message}`"))?;
+        eprintln!("replied (signed) to {parent_id}: {message}");
+    } else {
+        git.commit(&timeline, &subject)
+            .with_context(|| format!("cannot post reply `{message}`"))?;
+        eprintln!("replied to {parent_id}: {message}");
+    }
     Ok(())
 }
 
@@ -101,7 +123,18 @@ mod tests {
             .add_repo("main", "https://example.com/a.git", "u")
             .expect("add");
 
-        run(&git, &paths, &config, "main", 1, "good point", &[]).expect("run");
+        run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            ReplyOptions {
+                id: 1,
+                message: "good point".into(),
+                ..ReplyOptions::default()
+            },
+        )
+        .expect("run");
 
         let parent_id = crate::git::message_id("https://example.com/a.git", "abc123");
         let calls = git.calls();
@@ -128,7 +161,19 @@ mod tests {
         let attach = dir.path().join("a.txt");
         std::fs::write(&attach, "hello").expect("write");
 
-        run(&git, &paths, &config, "main", 1, "see attach", &[attach]).expect("run");
+        run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            ReplyOptions {
+                id: 1,
+                message: "see attach".into(),
+                attachments: vec![attach],
+                ..ReplyOptions::default()
+            },
+        )
+        .expect("run");
 
         let calls = git.calls();
         assert_eq!(calls.len(), 2, "calls: {calls:?}");
@@ -147,7 +192,18 @@ mod tests {
         .expect("paths");
         let git = MockGit::new();
         let config = Config::default();
-        let err = run(&git, &paths, &config, "main", 1, "hi", &[]).unwrap_err();
+        let err = run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            ReplyOptions {
+                id: 1,
+                message: "hi".into(),
+                ..ReplyOptions::default()
+            },
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
     }
 
@@ -158,7 +214,18 @@ mod tests {
         let git = MockGit::new();
         let mut config = Config::default();
         config.add_repo("main", "p", "u").expect("add");
-        let err = run(&git, &paths, &config, "main", 42, "hi", &[]).unwrap_err();
+        let err = run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            ReplyOptions {
+                id: 42,
+                message: "hi".into(),
+                ..ReplyOptions::default()
+            },
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("no post with id"));
     }
 }

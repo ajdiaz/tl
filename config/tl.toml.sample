@@ -142,3 +142,22 @@ push_url = "git@example.com:alice/timeline.git"
 #
 # Default: 2.
 # reply_indent = 2
+
+# ----------------------------------------------------------------------------
+# [sign] — options for signing posts
+# ----------------------------------------------------------------------------
+# Posts can be signed with the external `pqp` post-quantum tool (ML-DSA /
+# Dilithium). The signature is embedded in the commit as a git `gpgsig`
+# header. `tl verify` checks it back with `pqp verify`.
+[sign]
+
+# Path to the `pqp` binary used to sign and verify posts.
+#
+# Default: "pqp" (must be on PATH).
+# program = "pqp"
+
+# The PQP key ID or user ID used to sign posts by default. The `--signer`
+# flag on `tl post` / `tl reply` overrides this value.
+#
+# Default: none (signing requires `--signer` or this key).
+# key = "a1b2c3d4e5f6a7b8"

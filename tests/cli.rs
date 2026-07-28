@@ -971,3 +971,96 @@ fn list_reply_indent_nests_replies() {
     assert!(reply_line.contains("⤷        a reply"), "wide:\n{wide}");
     assert!(timeline.exists());
 }
+
+#[test]
+fn post_sign_embeds_gpgsig_and_verify_reports_valid() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // A fake `pqp` binary: "sign" copies the payload to the `-o` output file
+    // (so verify trivially passes), "verify" always succeeds. This exercises
+    // the full git plumbing + signer wiring without external state.
+    let fake_bin = dir.path().join("pqp");
+    std::fs::write(
+        &fake_bin,
+        "#!/bin/sh\n\
+         out=\"\"\n\
+         input=\"\"\n\
+         case \"$1\" in\n\
+         sign)\n\
+           shift\n\
+           while [ $# -gt 0 ]; do\n\
+             case \"$1\" in\n\
+               -u) shift 2 ;;\n\
+               -o) out=\"$2\"; shift 2 ;;\n\
+               --no-passphrase|--allow-expired) shift ;;\n\
+               *) input=\"$1\"; shift ;;\n\
+             esac\n\
+           done\n\
+           cp \"$input\" \"$out\"\n\
+           echo \"Signed: ok\"\n\
+           ;;\n\
+         verify)\n\
+           echo \"Verified: ok\"\n\
+           exit 0\n\
+           ;;\n\
+         esac\n",
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    // Configure the fake signer as the program and key.
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\nkey = \"fake-key\"\n",
+            fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    // Sign a post.
+    let out = ok(&data, &config, &["post", "--sign", "signed hello"]);
+    assert!(out.contains("signed"), "post was:\n{out}");
+
+    // The commit carries a gpgsig header.
+    let timeline = default_timeline(&data);
+    let raw = git(&timeline, &["cat-file", "commit", "HEAD"]);
+    assert!(raw.contains("gpgsig"), "commit:\n{raw}");
+
+    // tl verify reports the post is signed (fake verifier accepts).
+    let verified = ok(&data, &config, &["verify", "1"]);
+    assert!(verified.contains("valid signature"), "verify:\n{verified}");
+}
+
+#[test]
+fn post_sign_requires_key() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let out = tl(&data, &config, &["post", "--sign", "no key"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("requires"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

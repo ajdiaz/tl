@@ -146,6 +146,17 @@ The post content (the commit message). Required.
 Copy a file into the post and commit it together with the message. May be
 repeated. Files are stored under
 .BR ATTACH/<post>/ .
+.TP
+.B \-\-sign
+Sign the post with a post-quantum (PQP / ML-DSA) signature, embedded in the
+commit as a
+.B gpgsig
+header.
+.TP
+.BI "\-\-signer " KEY
+The PQP key ID or user ID to sign with. Overrides the
+.B [sign] key
+config value.
 .SS reply
 Post a reply to a message shown by
 .BR "tl list" ,
@@ -167,6 +178,24 @@ The reply content (the commit message). Required.
 .BI "\-\-attach " FILE
 Copy a file into the reply and commit it together with the message. May be
 repeated.
+.TP
+.B \-\-sign
+Sign the reply with a PQP signature (see
+.BR post ).
+.TP
+.BI "\-\-signer " KEY
+The PQP key ID or user ID to sign with.
+.SS verify
+Verify the signature of a post shown by
+.BR "tl list" ,
+identified by its sequential id. The commit's
+.B gpgsig
+header is checked with the external
+.B pqp
+tool.
+.TP
+.I ID
+The sequential id of the post to verify.
 .SS reset
 Discard any dirty files in the active repository's timeline by running
 .BR "git reset --hard" ,
@@ -213,7 +242,11 @@ The configuration file: repositories, followed users, and aliases.
 .SH CONFIGURATION
 The configuration file is TOML. See
 .B config/tl.toml.sample
-in the source tree for a commented example.
+in the source tree for a commented example. The
+.B [sign]
+section configures the
+.B pqp
+program path and the default signing key.
 .SH ENVIRONMENT
 .B tl
 follows the XDG Base Directory Specification via the

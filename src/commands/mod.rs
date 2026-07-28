@@ -11,6 +11,7 @@
 //! * [`reply`] — post a reply to an existing message.
 //! * [`reset`] — discard any dirty files in a repository's timeline.
 //! * [`sync`] — pull new messages from your remote and followed users.
+//! * [`verify`] — verify the signature of a post.
 //!
 //! Commands depend only on the [`crate::git::Git`] trait, the resolved
 //! [`crate::paths::Paths`], and the [`crate::config::Config`], which keeps them
@@ -25,3 +26,4 @@ pub mod post;
 pub mod reply;
 pub mod reset;
 pub mod sync;
+pub mod verify;

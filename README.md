@@ -106,6 +106,33 @@ The reply is committed as `reply <parent-id> <text>` — where `<parent-id>` is
 the unique id of the message being answered (`sha3(repo_url):<commit>`) — and
 `tl list` threads it directly below its parent. Replies support `--attach` too.
 
+### 🛡️ Sign and verify posts
+
+Sign any post with a **post-quantum signature** (ML-DSA / Dilithium) using the
+external `pqp` tool. The signature is embedded in the commit as a git
+`gpgsig` header — the same place git stores PGP/SSH signatures — so signed
+commits remain fully inspectable with `git cat-file` and friends.
+
+```console
+$ tl post --sign "hello, quantum world"
+posted (signed): hello, quantum world
+
+$ tl verify 1
+verified: post `1` has a valid signature
+```
+
+The signing key comes from `--signer <KEY>` or the `[sign] key` config value;
+the `pqp` binary path is set with `[sign] program` (default `pqp`):
+
+```toml
+[sign]
+program = "pqp"
+key = "a1b2c3d4e5f6a7b8"
+```
+
+`tl verify <ID>` reconstructs the exact commit payload the signature covers
+and checks it with `pqp verify`, so tampering is detected.
+
 ### 🔧 Raw git access
 
 Run any git command inside the active repository's timeline:

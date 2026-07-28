@@ -12,6 +12,7 @@ _tl() {
         'reply:Reply to a post shown in the timeline'
         'reset:Discard dirty files in a repository timeline'
         'sync:Update your local timeline with new messages'
+        'verify:Verify the signature of a post'
     )
 
     _arguments -C \
@@ -77,15 +78,24 @@ _tl() {
                 post)
                     _arguments \
                         '--attach[File to attach to the post]:file:_files' \
+                        '--sign[Sign the post with a PQP signature]' \
+                        '--signer[PQP key ID or user ID to sign with]:key:' \
                         '--help[Print help information]' \
                         '1:message:'
                     ;;
                 reply)
                     _arguments \
                         '--attach[File to attach to the reply]:file:_files' \
+                        '--sign[Sign the reply with a PQP signature]' \
+                        '--signer[PQP key ID or user ID to sign with]:key:' \
                         '--help[Print help information]' \
                         '1:id:' \
                         '2:message:'
+                    ;;
+                verify)
+                    _arguments \
+                        '--help[Print help information]' \
+                        '1:id:'
                     ;;
                 reset)
                     _arguments \

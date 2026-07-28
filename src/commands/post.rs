@@ -24,6 +24,8 @@ pub const ATTACH_DIR: &str = "ATTACH";
 /// * `repo` — the name of the repository to post to.
 /// * `message` — the post content (the commit subject).
 /// * `attachments` — paths of files to copy into the post before committing.
+/// * `signer` — when given, the post is signed and the signature embedded as a
+///   `gpgsig` header in the commit.
 ///
 /// # Returns
 ///
@@ -34,6 +36,7 @@ pub fn run(
     repo: &str,
     message: &str,
     attachments: &[PathBuf],
+    signer: Option<&dyn crate::sign::Signer>,
 ) -> Result<()> {
     let timeline = paths.timeline(repo);
     if !timeline.exists() {
@@ -51,9 +54,15 @@ pub fn run(
             .with_context(|| format!("cannot stage `{}`", src.display()))?;
     }
 
-    git.commit(&timeline, message)
-        .with_context(|| format!("cannot post `{message}`"))?;
-    eprintln!("posted: {message}");
+    if let Some(signer) = signer {
+        crate::git::commit_signed(git, &timeline, message, signer)
+            .with_context(|| format!("cannot sign post `{message}`"))?;
+        eprintln!("posted (signed): {message}");
+    } else {
+        git.commit(&timeline, message)
+            .with_context(|| format!("cannot post `{message}`"))?;
+        eprintln!("posted: {message}");
+    }
     Ok(())
 }
 
@@ -122,7 +131,7 @@ mod tests {
         let paths = paths_with_timeline(&dir, "main");
         let git = MockGit::new();
 
-        run(&git, &paths, "main", "hello world", &[]).expect("run");
+        run(&git, &paths, "main", "hello world", &[], None).expect("run");
 
         assert_eq!(
             git.calls(),
@@ -130,6 +139,45 @@ mod tests {
                 "commit:{}:hello world",
                 paths.timeline("main").display()
             )]
+        );
+    }
+
+    #[test]
+    fn post_with_signer_builds_signed_commit() {
+        struct FakeSigner;
+        impl crate::sign::Signer for FakeSigner {
+            fn sign(&self, payload: &[u8]) -> anyhow::Result<Vec<u8>> {
+                Ok(format!("SIG:{}", String::from_utf8_lossy(payload)).into_bytes())
+            }
+            fn verify(&self, _sig: &[u8], _payload: &[u8]) -> anyhow::Result<()> {
+                Ok(())
+            }
+        }
+
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let git = MockGit::new();
+        let timeline = paths.timeline("main");
+
+        run(&git, &paths, "main", "signed post", &[], Some(&FakeSigner)).expect("run");
+
+        assert_eq!(
+            git.calls(),
+            vec![
+                format!("write_tree:{}", timeline.display()),
+                format!("rev_parse_head:{}", timeline.display()),
+                format!(
+                    "commit_tree:{}:tree123:-:signed post",
+                    timeline.display()
+                ),
+                format!("cat_commit:{}:unsigned123", timeline.display()),
+                // write_commit receives the signed payload with the gpgsig header.
+                format!(
+                    "write_commit:{}:tree unsigned123\ngpgsig SIG:tree unsigned123\n\npayload\n\npayload",
+                    timeline.display()
+                ),
+                format!("update_ref:{}:signed123", timeline.display()),
+            ]
         );
     }
 
@@ -145,7 +193,7 @@ mod tests {
         std::fs::write(&b, "world").expect("write");
 
         let git = MockGit::new();
-        run(&git, &paths, "main", "with files", &[a, b]).expect("run");
+        run(&git, &paths, "main", "with files", &[a, b], None).expect("run");
 
         let calls = git.calls();
         assert_eq!(calls.len(), 3);
@@ -182,7 +230,7 @@ mod tests {
         )
         .expect("paths");
         let git = MockGit::new();
-        let err = run(&git, &paths, "main", "hi", &[]).unwrap_err();
+        let err = run(&git, &paths, "main", "hi", &[], None).unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
     }
 
@@ -192,7 +240,7 @@ mod tests {
         let paths = paths_with_timeline(&dir, "main");
         let git = MockGit::new();
         let missing = dir.path().join("nope.txt");
-        let err = run(&git, &paths, "main", "hi", &[missing]).unwrap_err();
+        let err = run(&git, &paths, "main", "hi", &[missing], None).unwrap_err();
         assert!(format!("{err:#}").contains("is not a file"));
     }
 }

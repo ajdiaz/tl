@@ -19,6 +19,9 @@
 //! * `git submodule update --init --remote` — fetch new posts from followed
 //!   users.
 //! * `git ls-remote` — detect remotes with no commits yet.
+//! * `git write-tree` / `git commit-tree` / `git cat-file commit` /
+//!   `git hash-object -t commit` / `git update-ref` — build a signed commit
+//!   object by hand so a post's signature is embedded as a `gpgsig` header.
 
 use std::fmt;
 use std::path::Path;
@@ -140,6 +143,92 @@ pub fn reply_text(subject: &str) -> Option<&str> {
     }
 }
 
+/// Header name used to embed a message signature in a commit object.
+///
+/// Matches git's own `gpgsig` header (used for PGP, SSH and X.509 signatures)
+/// so a PQP-signed commit remains a valid, inspectable git object.
+pub const GPG_SIG_HEADER: &str = "gpgsig";
+
+/// Embed `signature` into a raw commit payload as a `gpgsig` header.
+///
+/// The commit format is `headers\n\nmessage`; the signature header is inserted
+/// after the last header line and before the blank separator, following git's
+/// multi-line header rule (continuation lines are prefixed with a space).
+///
+/// # Arguments
+///
+/// * `payload` — the unsigned commit object content.
+/// * `signature` — the detached signature bytes to embed.
+///
+/// # Returns
+///
+/// The signed commit object content.
+pub fn embed_commit_signature(payload: &[u8], signature: &[u8]) -> Vec<u8> {
+    let payload_str = String::from_utf8_lossy(payload);
+    // The payload is `headers\n\nmessage`; the blank separator is the single
+    // `\n` that ends the header block.
+    let blank = payload_str
+        .find("\n\n")
+        .expect("commit payload contains a blank separator");
+    let head = &payload_str[..blank + 1]; // includes the trailing `\n` of the last header
+    let body = &payload_str[blank + 1..]; // the `\nmessage\n` tail
+
+    // The signature value is stored verbatim on the header line. PQP
+    // signatures are single-line base64, so the value round-trips exactly.
+    let sig = String::from_utf8_lossy(signature);
+    let header = format!("{GPG_SIG_HEADER} {sig}");
+
+    format!("{head}{header}\n{body}").into_bytes()
+}
+
+/// Extract the `gpgsig` signature and the payload it covers from a commit.
+///
+/// Returns `(payload, signature)` where the payload is the commit content with
+/// the signature header removed (exactly what the signature was computed
+/// over), or `None` when the commit has no signature header.
+///
+/// # Arguments
+///
+/// * `content` — the raw commit object content.
+///
+/// # Returns
+///
+/// The payload and signature, or `None` when unsigned.
+pub fn extract_commit_signature(content: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let content = String::from_utf8_lossy(content);
+    let header_line = format!("{GPG_SIG_HEADER} ");
+    let start = content.find(&header_line)?;
+
+    // Find the end of the signature block: the header line plus any
+    // continuation lines (prefixed with a space), up to the newline that ends
+    // the last continuation line.
+    let mut pos = start;
+    loop {
+        let nl = content[pos..].find('\n').map(|p| pos + p)?;
+        // If the next char after this newline is a space, it is a continuation.
+        if content[nl + 1..].starts_with(' ') {
+            pos = nl + 1;
+        } else {
+            pos = nl;
+            break;
+        }
+    }
+
+    // The signature is the header value plus continuation lines with the
+    // leading space stripped.
+    let sig_block = &content[start..pos];
+    let sig = sig_block
+        .strip_prefix(&header_line)
+        .unwrap_or(sig_block)
+        .replace("\n ", "\n");
+
+    // The payload is everything except the signature header block (including
+    // its trailing newline), so the rest is unchanged.
+    let mut payload = content.to_string();
+    payload.replace_range(start..=pos, "");
+    Some((payload.into_bytes(), sig.into_bytes()))
+}
+
 /// A single post in a timeline, i.e. one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
@@ -217,6 +306,33 @@ pub trait Git {
     /// Uses `--allow-empty` so posts without attachments still produce a commit.
     fn commit(&self, dir: &Path, message: &str) -> Result<(), GitError>;
 
+    /// Write the current index as a tree object and return its hash.
+    fn write_tree(&self, dir: &Path) -> Result<String, GitError>;
+
+    /// Create an unsigned commit object for `message` and return its hash.
+    ///
+    /// The commit is written to the object store but `HEAD` is not updated.
+    fn commit_tree(
+        &self,
+        dir: &Path,
+        tree: &str,
+        parent: Option<&str>,
+        message: &str,
+    ) -> Result<String, GitError>;
+
+    /// Read the raw content of a commit object by hash.
+    fn cat_commit(&self, dir: &Path, hash: &str) -> Result<Vec<u8>, GitError>;
+
+    /// Write a commit object from raw content and return its hash.
+    fn write_commit(&self, dir: &Path, content: &[u8]) -> Result<String, GitError>;
+
+    /// Point `HEAD` at the given commit hash.
+    fn update_ref(&self, dir: &Path, hash: &str) -> Result<(), GitError>;
+
+    /// The hash of the current `HEAD`, or `None` when the repository has no
+    /// commits yet.
+    fn rev_parse_head(&self, dir: &Path) -> Result<Option<String>, GitError>;
+
     /// Discard all uncommitted changes in the repository at `dir`, resetting
     /// the working tree and index to the last commit.
     fn reset_hard(&self, dir: &Path) -> Result<(), GitError>;
@@ -260,6 +376,34 @@ impl SystemGit {
     fn stdout(&self, cwd: &Path, args: &[&str]) -> Result<String, GitError> {
         let out = self.run(cwd, args)?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// Run `git` feeding `input` on stdin, returning the raw stdout.
+    fn run_stdin(&self, cwd: &Path, args: &[&str], input: &[u8]) -> Result<Vec<u8>, GitError> {
+        use std::io::Write;
+        use std::process::Stdio;
+        let mut child = Command::new("git")
+            .current_dir(cwd)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .expect("stdin is piped")
+            .write_all(input)?;
+        let out = child.wait_with_output()?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(GitError::Command(format!(
+                "`git {}` failed: {}",
+                args.join(" "),
+                stderr.trim()
+            )));
+        }
+        Ok(out.stdout)
     }
 
     /// Remove any partial state a failed `git submodule add` may have left.
@@ -363,6 +507,53 @@ impl Git for SystemGit {
         Ok(())
     }
 
+    fn write_tree(&self, dir: &Path) -> Result<String, GitError> {
+        let out = self.stdout(dir, &["write-tree"])?;
+        Ok(out.trim().to_string())
+    }
+
+    fn commit_tree(
+        &self,
+        dir: &Path,
+        tree: &str,
+        parent: Option<&str>,
+        message: &str,
+    ) -> Result<String, GitError> {
+        let mut args = vec!["commit-tree", tree, "-m", message];
+        if let Some(parent) = parent {
+            args.push("-p");
+            args.push(parent);
+        }
+        let out = self.stdout(dir, &args)?;
+        Ok(out.trim().to_string())
+    }
+
+    fn cat_commit(&self, dir: &Path, hash: &str) -> Result<Vec<u8>, GitError> {
+        self.run(dir, &["cat-file", "commit", hash])
+            .map(|o| o.stdout)
+    }
+
+    fn write_commit(&self, dir: &Path, content: &[u8]) -> Result<String, GitError> {
+        let out = self.run_stdin(
+            dir,
+            &["hash-object", "-t", "commit", "-w", "--stdin"],
+            content,
+        )?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    fn update_ref(&self, dir: &Path, hash: &str) -> Result<(), GitError> {
+        self.run(dir, &["update-ref", "HEAD", hash])?;
+        Ok(())
+    }
+
+    fn rev_parse_head(&self, dir: &Path) -> Result<Option<String>, GitError> {
+        match self.stdout(dir, &["rev-parse", "--verify", "-q", "HEAD"]) {
+            Ok(out) => Ok(Some(out.trim().to_string())),
+            Err(_) => Ok(None),
+        }
+    }
+
     fn reset_hard(&self, dir: &Path) -> Result<(), GitError> {
         self.run(dir, &["reset", "--hard"])?;
         Ok(())
@@ -396,6 +587,44 @@ impl Git for SystemGit {
         let out = self.stdout(Path::new("."), &["ls-remote", url, "HEAD"])?;
         Ok(!out.trim().is_empty())
     }
+}
+
+/// Create a signed commit in the repository at `dir`.
+///
+/// Builds an unsigned commit object, signs its raw content with `signer`, then
+/// rewrites the commit with the signature embedded as a `gpgsig` header and
+/// points `HEAD` at it. The signature therefore covers exactly the bytes of
+/// the commit that git would normally produce.
+///
+/// # Arguments
+///
+/// * `git` — the git backend.
+/// * `dir` — the repository directory.
+/// * `message` — the commit subject.
+/// * `signer` — the signer used to produce the detached signature.
+///
+/// # Returns
+///
+/// The hash of the signed commit.
+pub fn commit_signed(
+    git: &dyn Git,
+    dir: &Path,
+    message: &str,
+    signer: &dyn crate::sign::Signer,
+) -> Result<String, GitError> {
+    let tree = git.write_tree(dir)?;
+    let parent = git.rev_parse_head(dir)?;
+    let unsigned = git.commit_tree(dir, &tree, parent.as_deref(), message)?;
+    let payload = git.cat_commit(dir, &unsigned)?;
+
+    let signature = signer
+        .sign(&payload)
+        .map_err(|e| GitError::Command(format!("signing failed: {e:#}")))?;
+
+    let signed = embed_commit_signature(&payload, &signature);
+    let hash = git.write_commit(dir, &signed)?;
+    git.update_ref(dir, &hash)?;
+    Ok(hash)
 }
 
 /// Parse the `git log` output produced by [`SystemGit::log`].
@@ -527,6 +756,62 @@ impl Git for MockGit {
             .unwrap()
             .push(format!("commit:{}:{message}", dir.display()));
         Ok(())
+    }
+
+    fn write_tree(&self, dir: &Path) -> Result<String, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("write_tree:{}", dir.display()));
+        Ok("tree123".into())
+    }
+
+    fn commit_tree(
+        &self,
+        dir: &Path,
+        tree: &str,
+        parent: Option<&str>,
+        message: &str,
+    ) -> Result<String, GitError> {
+        self.calls.lock().unwrap().push(format!(
+            "commit_tree:{}:{tree}:{}:{message}",
+            dir.display(),
+            parent.unwrap_or("-")
+        ));
+        Ok("unsigned123".into())
+    }
+
+    fn cat_commit(&self, dir: &Path, hash: &str) -> Result<Vec<u8>, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("cat_commit:{}:{hash}", dir.display()));
+        Ok(format!("tree {hash}\n\npayload").into_bytes())
+    }
+
+    fn write_commit(&self, dir: &Path, content: &[u8]) -> Result<String, GitError> {
+        self.calls.lock().unwrap().push(format!(
+            "write_commit:{}:{}",
+            dir.display(),
+            String::from_utf8_lossy(content)
+        ));
+        Ok("signed123".into())
+    }
+
+    fn update_ref(&self, dir: &Path, hash: &str) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("update_ref:{}:{hash}", dir.display()));
+        Ok(())
+    }
+
+    fn rev_parse_head(&self, dir: &Path) -> Result<Option<String>, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("rev_parse_head:{}", dir.display()));
+        Ok(None)
     }
 
     fn reset_hard(&self, dir: &Path) -> Result<(), GitError> {
@@ -706,6 +991,39 @@ mod tests {
         };
         assert_eq!(reply.display_message(), "nice one");
         assert_eq!(post.display_message(), "a normal post");
+    }
+
+    #[test]
+    fn embed_and_extract_signature_round_trips() {
+        let payload = "tree 123\nparent 456\nauthor a <a@x>\ncommitter a <a@x>\n\nhello world\n";
+        let signature = "ML-DSA+SHA3-256+BASE64::abcdef0123456789";
+        let signed = embed_commit_signature(payload.as_bytes(), signature.as_bytes());
+        let signed_str = String::from_utf8_lossy(&signed);
+        assert!(signed_str.contains("gpgsig ML-DSA+SHA3-256+BASE64::abcdef0123456789"));
+
+        let (extracted_payload, extracted_sig) =
+            extract_commit_signature(&signed).expect("signature");
+        assert_eq!(extracted_payload, payload.as_bytes());
+        assert_eq!(extracted_sig, signature.as_bytes());
+    }
+
+    #[test]
+    fn embed_keeps_long_signature_on_one_line() {
+        let payload = "tree 123\n\nhello\n";
+        let long = "A".repeat(200);
+        let signed = embed_commit_signature(payload.as_bytes(), long.as_bytes());
+        let signed_str = String::from_utf8_lossy(&signed);
+        // The signature is stored verbatim on the gpgsig line, no wrapping.
+        assert!(signed_str.lines().nth(1).unwrap().starts_with("gpgsig "));
+        assert_eq!(signed_str.lines().nth(1).unwrap().len(), 7 + 200);
+        let (_, sig) = extract_commit_signature(&signed).expect("signature");
+        assert_eq!(sig, long.as_bytes());
+    }
+
+    #[test]
+    fn extract_signature_returns_none_when_unsigned() {
+        let content = "tree 123\n\nhello\n";
+        assert!(extract_commit_signature(content.as_bytes()).is_none());
     }
 
     #[test]

@@ -14,8 +14,14 @@ complete -c tl -n '__fish_seen_subcommand_from create' -l push-url -r -d 'URL us
 complete -c tl -n '__fish_seen_subcommand_from follow' -l alias -r -d 'Optional local alias for the followed user'
 
 complete -c tl -n '__fish_seen_subcommand_from post' -l attach -r -d 'File to attach to the post'
+complete -c tl -n '__fish_seen_subcommand_from post' -l sign -d 'Sign the post with a PQP signature'
+complete -c tl -n '__fish_seen_subcommand_from post' -l signer -r -d 'PQP key ID or user ID to sign with'
 
 complete -c tl -n '__fish_seen_subcommand_from reply' -l attach -r -d 'File to attach to the reply'
+complete -c tl -n '__fish_seen_subcommand_from reply' -l sign -d 'Sign the reply with a PQP signature'
+complete -c tl -n '__fish_seen_subcommand_from reply' -l signer -r -d 'PQP key ID or user ID to sign with'
+
+complete -c tl -n '__fish_seen_subcommand_from verify' -l help -d 'Print help information'
 
 complete -c tl -n '__fish_seen_subcommand_from list' -l limit -r -d 'Show at most N posts'
 complete -c tl -n '__fish_seen_subcommand_from list' -l user-only -d 'Only show posts from your own timeline'

@@ -14,10 +14,12 @@
 //! * `tl info` — show details about a repository's timeline.
 //! * `tl list [--limit <N>] [--user-only] [--reverse] [--date-format <FMT>]` —
 //!   print the timeline, formatting post dates with `FMT` (strftime-style).
-//! * `tl post <MESSAGE> [--attach <FILE>]...` — publish a post, optionally
-//!   attaching files that are committed together with the message.
+//! * `tl post <MESSAGE> [--attach <FILE>]... [--sign]` — publish a post,
+//!   optionally attaching files; `--sign` signs it with PQP (key from
+//!   `--signer` or the `[sign] key` config).
 //! * `tl reset` — discard any dirty files in a repository's timeline.
 //! * `tl sync` — pull new messages from your remote and followed users.
+//! * `tl verify <ID>` — verify the signature of a post.
 //!
 //! # Global options
 //!
@@ -89,6 +91,8 @@ enum Command {
     /// Update your local timeline with new messages from your remote and the
     /// users you follow.
     Sync,
+    /// Verify the signature of a post.
+    Verify(VerifyArgs),
 }
 
 #[derive(Debug, Args)]
@@ -206,6 +210,12 @@ struct ReplyArgs {
     /// File to attach to the reply; may be repeated.
     #[arg(long = "attach")]
     attach: Vec<PathBuf>,
+    /// Sign the reply with the PQP key given by `--signer` or `[sign] key`.
+    #[arg(long)]
+    sign: bool,
+    /// PQP key ID or user ID to sign with.
+    #[arg(long)]
+    signer: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -215,6 +225,18 @@ struct PostArgs {
     /// File to attach to the post; may be repeated.
     #[arg(long = "attach")]
     attach: Vec<PathBuf>,
+    /// Sign the post with the PQP key given by `--signer` or `[sign] key`.
+    #[arg(long)]
+    sign: bool,
+    /// PQP key ID or user ID to sign with.
+    #[arg(long)]
+    signer: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct VerifyArgs {
+    /// Sequential id of the post to verify, as shown by `tl list`.
+    id: usize,
 }
 
 fn main() -> ExitCode {
@@ -320,20 +342,23 @@ fn run() -> Result<ExitCode> {
         }
         Command::Post(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            commands::post::run(&git, &paths, &repo, &args.message, &args.attach)?;
+            let signer = resolve_signer(args.sign, args.signer.as_deref(), &config)?;
+            let signer: Option<&dyn tl::sign::Signer> =
+                signer.as_ref().map(|s| s as &dyn tl::sign::Signer);
+            commands::post::run(&git, &paths, &repo, &args.message, &args.attach, signer)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Reply(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            commands::reply::run(
-                &git,
-                &paths,
-                &config,
-                &repo,
-                args.id,
-                &args.message,
-                &args.attach,
-            )?;
+            let signer = resolve_signer(args.sign, args.signer.as_deref(), &config)?
+                .map(|s| Box::new(s) as Box<dyn tl::sign::Signer>);
+            let options = commands::reply::ReplyOptions {
+                id: args.id,
+                message: args.message.clone(),
+                attachments: args.attach.clone(),
+                signer,
+            };
+            commands::reply::run(&git, &paths, &config, &repo, options)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Reset => {
@@ -344,6 +369,11 @@ fn run() -> Result<ExitCode> {
         Command::Sync => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             commands::sync::run(&git, &paths, &config, &repo)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Verify(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::verify::run(&git, &paths, &config, &repo, args.id)?;
             Ok(ExitCode::SUCCESS)
         }
     }
@@ -443,6 +473,34 @@ fn resolve_table_colors(
     };
     colors.set_enabled(enabled);
     Ok(colors)
+}
+
+/// Resolve the signer used by `post` / `reply`, if signing is requested.
+///
+/// When `sign` is false, returns `None`. Otherwise the key is taken from the
+/// `--signer` flag, falling back to the `[sign] key` config value.
+///
+/// # Arguments
+///
+/// * `sign` — whether `--sign` was given.
+/// * `signer` — the `--signer` flag value, if any.
+/// * `config` — the configuration holding the `[sign]` settings.
+///
+/// # Returns
+///
+/// The resolved signer, or `None` when not signing.
+fn resolve_signer(
+    sign: bool,
+    signer: Option<&str>,
+    config: &Config,
+) -> Result<Option<tl::sign::PqpSigner>> {
+    if !sign {
+        return Ok(None);
+    }
+    let key = signer.or(config.sign_key()).ok_or_else(|| {
+        anyhow::anyhow!("signing requires `--signer` or the `[sign] key` config value")
+    })?;
+    Ok(Some(tl::sign::PqpSigner::new(config.sign_program(), key)))
 }
 
 /// The repository name used by `create` when none is given.

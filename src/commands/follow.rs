@@ -206,6 +206,45 @@ mod tests {
             fn commit(&self, _p: &std::path::Path, _m: &str) -> Result<(), crate::git::GitError> {
                 Ok(())
             }
+            fn write_tree(&self, _p: &std::path::Path) -> Result<String, crate::git::GitError> {
+                Ok("t".into())
+            }
+            fn commit_tree(
+                &self,
+                _p: &std::path::Path,
+                _t: &str,
+                _pa: Option<&str>,
+                _m: &str,
+            ) -> Result<String, crate::git::GitError> {
+                Ok("u".into())
+            }
+            fn cat_commit(
+                &self,
+                _p: &std::path::Path,
+                _h: &str,
+            ) -> Result<Vec<u8>, crate::git::GitError> {
+                Ok(vec![])
+            }
+            fn write_commit(
+                &self,
+                _p: &std::path::Path,
+                _c: &[u8],
+            ) -> Result<String, crate::git::GitError> {
+                Ok("s".into())
+            }
+            fn update_ref(
+                &self,
+                _p: &std::path::Path,
+                _h: &str,
+            ) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
+            fn rev_parse_head(
+                &self,
+                _p: &std::path::Path,
+            ) -> Result<Option<String>, crate::git::GitError> {
+                Ok(None)
+            }
             fn reset_hard(&self, _p: &std::path::Path) -> Result<(), crate::git::GitError> {
                 Ok(())
             }
