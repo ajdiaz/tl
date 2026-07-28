@@ -1103,10 +1103,12 @@ fn list_flags_signed_posts() {
     .to_string();
     git(&timeline, &["update-ref", "HEAD", &signed_hash]);
 
-    // Default list: the signed post shows the signed character.
+    // Default list: the signed post shows the signed character followed by the
+    // kind character (`🔏✎`); the column is 2 chars wide so the plain post's
+    // kind char is padded to match.
     let list = ok(&data, &config, &["list"]);
-    assert!(list.contains("🔏  signed post"), "list:\n{list}");
-    assert!(list.contains("✎  plain post"), "list:\n{list}");
+    assert!(list.contains("🔏✎  signed post"), "list:\n{list}");
+    assert!(list.contains("✎   plain post"), "list:\n{list}");
 
     // Kind names append +signed.
     let names = ok(&data, &config, &["list", "--fields", "id,kind,message"]);

@@ -258,7 +258,13 @@ impl Field {
             }
             Field::KindChar => {
                 if post.commit.signed {
-                    kind_chars.signed.to_string()
+                    // The signed character precedes the kind character so both
+                    // are visible, e.g. `🔏✎` for a signed post.
+                    format!(
+                        "{}{}",
+                        kind_chars.signed,
+                        kind_chars.char_for(post.commit.kind())
+                    )
                 } else {
                     kind_chars.char_for(post.commit.kind()).to_string()
                 }
@@ -1204,7 +1210,8 @@ mod tests {
         );
         assert_eq!(row, "post+signed");
 
-        // The kind char shows the signed character instead of the kind char.
+        // The kind char shows the signed character followed by the kind
+        // character, so no information is lost: `🔏✎` for a signed post.
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1213,9 +1220,9 @@ mod tests {
             &Field::parse("kind_char").expect("parse"),
             0,
         );
-        assert_eq!(row, "🔏");
+        assert_eq!(row, "🔏✎");
 
-        // The signed char is configurable.
+        // The signed char is configurable and still precedes the kind char.
         let custom = KindChars::from_options(None, None, None, Some('S'));
         let row = render_row(
             &p,
@@ -1225,7 +1232,7 @@ mod tests {
             &Field::parse("kind_char").expect("parse"),
             0,
         );
-        assert_eq!(row, "S");
+        assert_eq!(row, "S✎");
     }
 
     #[test]

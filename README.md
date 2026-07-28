@@ -202,9 +202,10 @@ matching `[list]` config values), or show the kind name with
 `--fields id,date,user,kind,message`.
 
 **Signed posts are flagged**: the kind column shows a lock `🔏` (configurable
-with `--kind-signed-char`, color with `--color-signed-char`), and the kind
-name becomes `post+signed`, `follow+signed` or `reply+signed`. Run `tl verify
-<ID>` to check a signature.
+with `--kind-signed-char`, color with `--color-signed-char`) followed by the
+kind character, e.g. `🔏✎` for a signed post — so you never lose the kind.
+The kind name becomes `post+signed`, `follow+signed` or `reply+signed`. Run
+`tl verify <ID>` to check a signature.
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a

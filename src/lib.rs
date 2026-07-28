@@ -132,7 +132,8 @@
 //!
 //! Signed posts are flagged in the table: the kind name becomes `post+signed`,
 //! `follow+signed` or `reply+signed`, and the `kind_char` column shows the
-//! signed character instead of the kind character.
+//! signed character followed by the kind character (e.g. `🔏✎`), so the kind
+//! is never lost.
 //! * `--color-<field> <SPEC>` — the color of a table column, as
 //!   `foreground,background,modifier` (e.g. `red,yellow,bold` or
 //!   `196,238,underline`). Colors may be named or a 256-color index; modifiers
