@@ -1064,3 +1064,52 @@ fn post_sign_requires_key() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn list_flags_signed_posts() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "plain post"]);
+    // Embed a gpgsig header directly to simulate a signed post.
+    let timeline = default_timeline(&data);
+    let tree = git(&timeline, &["write-tree"]).trim().to_string();
+    let parent = git(&timeline, &["rev-parse", "HEAD"]).trim().to_string();
+    let unsigned = git(
+        &timeline,
+        &["commit-tree", &tree, "-p", &parent, "-m", "signed post"],
+    )
+    .trim()
+    .to_string();
+    let payload = git(&timeline, &["cat-file", "commit", &unsigned]);
+    let sig = "ML-DSA+SHA3-256+BASE64::QUJDREVG";
+    let payload_str = payload.clone();
+    let blank = payload_str.find("\n\n").expect("blank");
+    let head = &payload_str[..blank + 1];
+    let body = &payload_str[blank + 1..];
+    let signed_content = format!("{head}gpgsig {sig}\n{body}");
+    let tmp = dir.path().join("signed-commit.txt");
+    std::fs::write(&tmp, &signed_content).expect("write");
+    let signed_hash = git(
+        &timeline,
+        &["hash-object", "-t", "commit", "-w", &tmp.to_string_lossy()],
+    )
+    .trim()
+    .to_string();
+    git(&timeline, &["update-ref", "HEAD", &signed_hash]);
+
+    // Default list: the signed post shows the signed character.
+    let list = ok(&data, &config, &["list"]);
+    assert!(list.contains("🔏  signed post"), "list:\n{list}");
+    assert!(list.contains("✎  plain post"), "list:\n{list}");
+
+    // Kind names append +signed.
+    let names = ok(&data, &config, &["list", "--fields", "id,kind,message"]);
+    assert!(names.contains("post+signed"), "names:\n{names}");
+    assert!(names.contains("post         plain post"), "names:\n{names}");
+}

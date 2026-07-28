@@ -33,6 +33,7 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l fields -r -d 'Comma-sepa
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-post-char -r -d 'Character used to render posts in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-follow-char -r -d 'Character used to render follows in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-reply-char -r -d 'Character used to render replies in the table'
+complete -c tl -n '__fish_seen_subcommand_from list' -l kind-signed-char -r -d 'Character used to render signed messages in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l reply-indent -r -d 'Spaces to indent each reply nesting level'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-id -r -d 'Color of the id column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-date -r -d 'Color of the date column'
@@ -45,3 +46,4 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l color-commit -r -d 'Colo
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-repo -r -d 'Color of the repo column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-message-id -r -d 'Color of the message_id column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-parent -r -d 'Color of the parent column'
+complete -c tl -n '__fish_seen_subcommand_from list' -l color-signed-char -r -d 'Color of the signed kind character'

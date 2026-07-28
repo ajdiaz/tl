@@ -240,6 +240,8 @@ pub struct Commit {
     pub date: String,
     /// Commit message subject (the post content).
     pub message: String,
+    /// Whether the commit carries a signature (e.g. a `gpgsig` header).
+    pub signed: bool,
 }
 
 impl Commit {
@@ -491,7 +493,20 @@ impl Git for SystemGit {
         }
         let fmt = "--format=%H\x1f%an\x1f%aI\x1f%s";
         let out = self.stdout(dir, &["log", fmt])?;
-        Ok(parse_log(&out))
+        let mut commits = parse_log(&out);
+
+        // Detect signed commits by inspecting the raw content of every commit
+        // in a single `cat-file --batch` call, looking for a `gpgsig` header.
+        let hashes: Vec<String> = commits.iter().map(|c| c.hash.clone()).collect();
+        if !hashes.is_empty() {
+            let input = format!("{}\n", hashes.join("\n"));
+            let raw = self.run_stdin(dir, &["cat-file", "--batch"], input.as_bytes())?;
+            let signed = parse_batch_signed(&raw);
+            for commit in commits.iter_mut() {
+                commit.signed = signed.contains(&commit.hash);
+            }
+        }
+        Ok(commits)
     }
 
     fn add(&self, dir: &Path, path: &Path) -> Result<(), GitError> {
@@ -649,9 +664,59 @@ pub fn parse_log(output: &str) -> Vec<Commit> {
                 author: it.next()?.to_string(),
                 date: it.next()?.to_string(),
                 message: it.next()?.to_string(),
+                signed: false,
             })
         })
         .collect()
+}
+
+/// Parse `git cat-file --batch` output and return the hashes whose commit
+/// content carries a `gpgsig` signature header.
+///
+/// The batch format is `<hash> commit <size>\n<raw content>` for each
+/// requested object. A commit is signed when its raw content contains a line
+/// starting with `gpgsig `.
+///
+/// # Arguments
+///
+/// * `output` — the raw `cat-file --batch` output.
+///
+/// # Returns
+///
+/// The set of signed commit hashes.
+fn parse_batch_signed(output: &[u8]) -> std::collections::HashSet<String> {
+    let mut signed = std::collections::HashSet::new();
+    let mut pos = 0;
+    while pos < output.len() {
+        // Parse the `<hash> commit <size>\n` header line.
+        let header_end = match output[pos..].iter().position(|&b| b == b'\n') {
+            Some(p) => pos + p,
+            None => break,
+        };
+        let header = std::str::from_utf8(&output[pos..header_end]).unwrap_or("");
+        pos = header_end + 1;
+        let mut parts = header.split_whitespace();
+        let hash = parts.next().unwrap_or("");
+        let size = parts
+            .nth(1)
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(0);
+        // Read `size` bytes of content, then skip the trailing LF git adds
+        // when the object content does not already end with one.
+        let content = &output[pos..(pos + size).min(output.len())];
+        pos += size;
+        if pos < output.len() && output[pos] == b'\n' {
+            pos += 1;
+        }
+        let text = String::from_utf8_lossy(content);
+        if text
+            .lines()
+            .any(|l| l.starts_with(&format!("{GPG_SIG_HEADER} ")))
+        {
+            signed.insert(hash.to_string());
+        }
+    }
+    signed
 }
 
 /// In-memory git backend for unit tests.
@@ -870,6 +935,7 @@ mod tests {
             author: "alice".into(),
             date: "2026-01-01T10:00:00+00:00".into(),
             message: message.into(),
+            signed: false,
         }
     }
 
@@ -894,6 +960,20 @@ mod tests {
     }
 
     #[test]
+    fn batch_signed_detects_gpgsig_headers() {
+        // Two batch entries: the first carries a gpgsig header, the second not.
+        let signed = "tree 1\n\ngpgsig ML-DSA+ABC\n\nmsg\n";
+        let plain = "tree 1\n\nmsg\n";
+        let mut batch = String::new();
+        for (hash, content) in [("a1", signed), ("b2", plain)] {
+            batch.push_str(&format!("{hash} commit {}\n{content}", content.len()));
+        }
+        let signed_hashes = parse_batch_signed(batch.as_bytes());
+        assert!(signed_hashes.contains("a1"));
+        assert!(!signed_hashes.contains("b2"));
+    }
+
+    #[test]
     fn post_kind_infers_from_subject() {
         assert_eq!(
             PostKind::from_message("follow https://example.com/bob.git"),
@@ -915,18 +995,21 @@ mod tests {
             author: "a".into(),
             date: "2026-01-01T10:00:00+00:00".into(),
             message: "follow https://x.git".into(),
+            signed: false,
         };
         let post = Commit {
             hash: "h2".into(),
             author: "a".into(),
             date: "2026-01-01T10:00:00+00:00".into(),
             message: "a normal post".into(),
+            signed: false,
         };
         let reply = Commit {
             hash: "h3".into(),
             author: "a".into(),
             date: "2026-01-01T10:00:00+00:00".into(),
             message: "reply abc123:def456 thanks!".into(),
+            signed: false,
         };
         assert_eq!(follow.kind(), PostKind::Follow);
         assert_eq!(post.kind(), PostKind::Post);
@@ -982,12 +1065,14 @@ mod tests {
             author: "a".into(),
             date: "2026-01-01T10:00:00+00:00".into(),
             message: format!("{REPLY_PREFIX}{id} nice one"),
+            signed: false,
         };
         let post = Commit {
             hash: "h2".into(),
             author: "a".into(),
             date: "2026-01-01T10:00:00+00:00".into(),
             message: "a normal post".into(),
+            signed: false,
         };
         assert_eq!(reply.display_message(), "nice one");
         assert_eq!(post.display_message(), "a normal post");

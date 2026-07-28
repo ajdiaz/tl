@@ -61,6 +61,7 @@ _tl() {
                         '--kind-post-char[Character used to render posts in the table]:char:' \
                         '--kind-follow-char[Character used to render follows in the table]:char:' \
                         '--kind-reply-char[Character used to render replies in the table]:char:' \
+                        '--kind-signed-char[Character used to render signed messages in the table]:char:' \
                         '--reply-indent[Spaces to indent each reply nesting level]:N:' \
                         '--color-id[Color of the id column]:spec:' \
                         '--color-date[Color of the date column]:spec:' \
@@ -73,6 +74,7 @@ _tl() {
                         '--color-repo[Color of the repo column]:spec:' \
                         '--color-message-id[Color of the message_id column]:spec:' \
                         '--color-parent[Color of the parent column]:spec:' \
+                        '--color-signed-char[Color of the signed kind character]:spec:' \
                         '--help[Print help information]'
                     ;;
                 post)

@@ -110,6 +110,7 @@ mod tests {
             author: "a".into(),
             date: format!("2026-01-{day}T10:00:00+00:00"),
             message: msg.into(),
+            signed: false,
         }
     }
 

@@ -71,6 +71,7 @@ mod tests {
             author: "a".into(),
             date: "2026-01-01T10:00:00+00:00".into(),
             message: msg.into(),
+            signed: false,
         }
     }
 

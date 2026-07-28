@@ -201,6 +201,11 @@ vertically. The kind is shown as a single Unicode character: `✎` for posts,
 matching `[list]` config values), or show the kind name with
 `--fields id,date,user,kind,message`.
 
+**Signed posts are flagged**: the kind column shows a lock `🔏` (configurable
+with `--kind-signed-char`, color with `--color-signed-char`), and the kind
+name becomes `post+signed`, `follow+signed` or `reply+signed`. Run `tl verify
+<ID>` to check a signature.
+
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
 `reply`, everything else is a `post`.
@@ -239,7 +244,9 @@ Options:
 | `--kind-post-char <C>` | Character used to render posts in the table.            |
 | `--kind-follow-char <C>` | Character used to render follows in the table.        |
 | `--kind-reply-char <C>` | Character used to render replies in the table.        |
+| `--kind-signed-char <C>` | Character used to render signed messages in the table. |
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
+| `--color-signed-char <SPEC>` | Color of the signed kind character.              |
 | `--reply-indent <N>`     | Spaces to indent each reply nesting level (default 2).   |
 
 Table colors are only emitted when stdout is a terminal. Override with

@@ -155,6 +155,9 @@ struct ListArgs {
     /// Character used to render replies in the table.
     #[arg(long)]
     kind_reply_char: Option<char>,
+    /// Character used to render signed messages in the table.
+    #[arg(long)]
+    kind_signed_char: Option<char>,
     /// Color for the `id` column (`foreground,background,modifier`).
     #[arg(long)]
     color_id: Option<String>,
@@ -188,6 +191,9 @@ struct ListArgs {
     /// Color for the `parent` column.
     #[arg(long)]
     color_parent: Option<String>,
+    /// Color for the signed kind character (`foreground,background,modifier`).
+    #[arg(long)]
+    color_signed_char: Option<String>,
     /// Number of spaces to indent each reply nesting level.
     #[arg(long)]
     reply_indent: Option<usize>,
@@ -397,6 +403,7 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
         args.kind_post_char.or(config.list.kind_post_char),
         args.kind_follow_char.or(config.list.kind_follow_char),
         args.kind_reply_char.or(config.list.kind_reply_char),
+        args.kind_signed_char.or(config.list.kind_signed_char),
     )
 }
 
@@ -462,6 +469,9 @@ fn resolve_table_colors(
         if let Some(spec) = spec {
             colors.set_field(field, tl::color::ColorSpec::parse(spec)?);
         }
+    }
+    if let Some(spec) = args.color_signed_char.as_deref() {
+        colors.set_signed(tl::color::ColorSpec::parse(spec)?);
     }
 
     let enabled = if no_color {

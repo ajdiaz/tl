@@ -119,6 +119,19 @@ Character used to render follows in the table (default
 Character used to render replies in the table (default
 .BR ⤷ ).
 .TP
+.BI "\-\-kind\-signed\-char " CHAR
+Character used to render signed messages in the table (default
+.BR 🔏 ).
+.PP
+Signed posts are flagged in the table: the kind name becomes
+.BR post+signed ,
+.BR follow+signed
+or
+.BR reply+signed ,
+and the
+.B kind_char
+column shows the signed character instead of the kind character.
+.TP
 .BI "\-\-reply\-indent " N
 Spaces used to indent each reply nesting level in the table (default 2).
 .TP
@@ -129,6 +142,11 @@ Color of a table column, as
 .BR red,yellow,bold ).
 Colors may be named or a numeric 256-color index; modifiers are bold, dim,
 italic, underline, blink, reverse, hidden, strikethrough.
+.TP
+.BI "\-\-color\-signed\-char " SPEC
+Color of the signed kind character (overrides the
+.B kind_char
+column color for signed posts).
 .PP
 Colors are emitted only when stdout is a terminal. The global
 .B \-\-force\-color

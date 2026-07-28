@@ -89,15 +89,19 @@ pub struct KindChars {
     pub follow: char,
     /// Character for replies.
     pub reply: char,
+    /// Character shown for a signed message.
+    pub signed: char,
 }
 
 impl Default for KindChars {
-    /// `✎` for posts, `➕` for follows and `⤷` for replies.
+    /// `✎` for posts, `➕` for follows, `⤷` for replies and `🔏` for signed
+    /// messages.
     fn default() -> Self {
         KindChars {
             post: '✎',
             follow: '➕',
             reply: '⤷',
+            signed: '🔏',
         }
     }
 }
@@ -110,16 +114,23 @@ impl KindChars {
     /// * `post` — optional override for posts.
     /// * `follow` — optional override for follows.
     /// * `reply` — optional override for replies.
+    /// * `signed` — optional override for signed messages.
     ///
     /// # Returns
     ///
     /// The merged character set.
-    pub fn from_options(post: Option<char>, follow: Option<char>, reply: Option<char>) -> Self {
+    pub fn from_options(
+        post: Option<char>,
+        follow: Option<char>,
+        reply: Option<char>,
+        signed: Option<char>,
+    ) -> Self {
         let base = KindChars::default();
         KindChars {
             post: post.unwrap_or(base.post),
             follow: follow.unwrap_or(base.follow),
             reply: reply.unwrap_or(base.reply),
+            signed: signed.unwrap_or(base.signed),
         }
     }
 
@@ -237,8 +248,21 @@ impl Field {
             Field::Id => format!("{}.", post.id),
             Field::Date => format_date(&post.commit.date, date_format),
             Field::User => post.source.clone(),
-            Field::Kind => post.commit.kind().to_string(),
-            Field::KindChar => kind_chars.char_for(post.commit.kind()).to_string(),
+            Field::Kind => {
+                let base = post.commit.kind().to_string();
+                if post.commit.signed {
+                    format!("{base}+signed")
+                } else {
+                    base
+                }
+            }
+            Field::KindChar => {
+                if post.commit.signed {
+                    kind_chars.signed.to_string()
+                } else {
+                    kind_chars.char_for(post.commit.kind()).to_string()
+                }
+            }
             Field::Message => post.commit.display_message().to_string(),
             Field::Account => crate::ids::user_id(&post.repo_url),
             Field::Commit => post.commit.hash.clone(),
@@ -260,6 +284,9 @@ impl Field {
 pub struct TableColors {
     enabled: bool,
     specs: std::collections::BTreeMap<Field, crate::color::ColorSpec>,
+    /// Color used for the signed kind character (overrides the `KindChar`
+    /// field color for signed posts).
+    signed: Option<crate::color::ColorSpec>,
 }
 
 impl Default for TableColors {
@@ -293,6 +320,7 @@ impl Default for TableColors {
                 );
                 s
             },
+            signed: crate::color::ColorSpec::parse("green,bold").ok(),
         }
     }
 }
@@ -317,19 +345,37 @@ impl TableColors {
         self.specs.insert(field, spec);
     }
 
+    /// Override the color of the signed kind character.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` — the color specification to use.
+    pub fn set_signed(&mut self, spec: crate::color::ColorSpec) {
+        self.signed = Some(spec);
+    }
+
     /// Paint a cell's value for a field, honouring the enabled switch.
+    ///
+    /// For the [`Field::KindChar`] of a signed post the dedicated signed color
+    /// is used.
     ///
     /// # Arguments
     ///
     /// * `field` — the field the cell belongs to.
+    /// * `signed` — whether the post is signed.
     /// * `text` — the cell value.
     ///
     /// # Returns
     ///
     /// The painted text.
-    pub fn paint(&self, field: Field, text: &str) -> String {
+    pub fn paint(&self, field: Field, signed: bool, text: &str) -> String {
         if !self.enabled {
             return text.to_string();
+        }
+        if field == Field::KindChar && signed {
+            if let Some(spec) = &self.signed {
+                return spec.paint(text);
+            }
         }
         match self.specs.get(&field) {
             Some(spec) => spec.paint(text),
@@ -373,7 +419,7 @@ pub fn render_row(
             if *f == Field::Message {
                 cell = format!("{indent}{cell}");
             }
-            colors.paint(*f, &cell)
+            colors.paint(*f, post.commit.signed, &cell)
         })
         .collect::<Vec<_>>()
         .join("  ")
@@ -436,7 +482,9 @@ pub fn render_table(
 
     cells
         .iter()
-        .map(|row| {
+        .enumerate()
+        .map(|(row_idx, row)| {
+            let signed = posts[row_idx].commit.signed;
             row.iter()
                 .enumerate()
                 .map(|(col, cell)| {
@@ -446,7 +494,7 @@ pub fn render_table(
                         let pad = widths[col].saturating_sub(cell.chars().count());
                         format!("{cell}{}", " ".repeat(pad))
                     };
-                    colors.paint(fields[col], &padded)
+                    colors.paint(fields[col], signed, &padded)
                 })
                 .collect::<Vec<_>>()
                 .join("  ")
@@ -832,6 +880,7 @@ mod tests {
             author: "a".into(),
             date: format!("2026-01-{day}T10:00:00+00:00"),
             message: msg.into(),
+            signed: false,
         }
     }
 
@@ -915,6 +964,7 @@ mod tests {
                 author: "a".into(),
                 date: format!("2026-01-{day}T10:00:00+00:00"),
                 message: msg.into(),
+                signed: false,
             },
         }
     }
@@ -1110,7 +1160,7 @@ mod tests {
             ),
             "⤷"
         );
-        let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'));
+        let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'), None);
         assert_eq!(
             render_row(
                 &post_p,
@@ -1132,6 +1182,64 @@ mod tests {
                 0
             ),
             "R"
+        );
+    }
+
+    #[test]
+    fn render_row_shows_signed_kind() {
+        let url = "https://example.com/a.git";
+        let mut p = post("01", "p1", url, "a post");
+        p.commit.signed = true;
+        let chars = KindChars::default();
+        let colors = TableColors::default();
+
+        // The kind name gains a +signed suffix.
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &chars,
+            &colors,
+            &Field::parse("kind").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "post+signed");
+
+        // The kind char shows the signed character instead of the kind char.
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &chars,
+            &colors,
+            &Field::parse("kind_char").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "🔏");
+
+        // The signed char is configurable.
+        let custom = KindChars::from_options(None, None, None, Some('S'));
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &custom,
+            &colors,
+            &Field::parse("kind_char").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "S");
+    }
+
+    #[test]
+    fn table_colors_paint_signed_kind_char() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        colors.set_signed(crate::color::ColorSpec::parse("green").expect("parse"));
+        assert_eq!(
+            colors.paint(Field::KindChar, true, "S"),
+            "\x1b[38;5;2mS\x1b[0m"
+        );
+        assert_eq!(
+            colors.paint(Field::KindChar, false, "✎"),
+            "\x1b[38;5;3;1m✎\x1b[0m"
         );
     }
 
@@ -1260,9 +1368,12 @@ mod tests {
             Field::Id,
             crate::color::ColorSpec::parse("blue").expect("parse"),
         );
-        assert_eq!(colors.paint(Field::Id, "1."), "\x1b[38;5;4m1.\x1b[0m");
+        assert_eq!(
+            colors.paint(Field::Id, false, "1."),
+            "\x1b[38;5;4m1.\x1b[0m"
+        );
         // A field with no spec is unchanged.
-        assert_eq!(colors.paint(Field::Message, "hi"), "hi");
+        assert_eq!(colors.paint(Field::Message, false, "hi"), "hi");
     }
 
     #[test]

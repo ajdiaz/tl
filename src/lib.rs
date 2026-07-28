@@ -124,10 +124,15 @@
 //!   `repo` (pull URL), `message_id` and `parent`. Columns are padded to the
 //!   width of their widest value so the table aligns vertically.
 //! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
-//!   — the Unicode character used to render each message kind in the table
-//!   (the `kind_char` field). Defaults are `✎`, `➕` and `⤷`; the `[list]`
-//!   config values `kind_post_char`, `kind_follow_char` and `kind_reply_char`
-//!   are used when the flags are absent.
+//!   / `--kind-signed-char <C>` — the Unicode character used to render each
+//!   message kind in the table (the `kind_char` field). Defaults are `✎`,
+//!   `➕`, `⤷` and `🔏` (signed); the `[list]` config values
+//!   `kind_post_char`, `kind_follow_char`, `kind_reply_char` and
+//!   `kind_signed_char` are used when the flags are absent.
+//!
+//! Signed posts are flagged in the table: the kind name becomes `post+signed`,
+//! `follow+signed` or `reply+signed`, and the `kind_char` column shows the
+//! signed character instead of the kind character.
 //! * `--color-<field> <SPEC>` — the color of a table column, as
 //!   `foreground,background,modifier` (e.g. `red,yellow,bold` or
 //!   `196,238,underline`). Colors may be named or a 256-color index; modifiers
@@ -138,6 +143,8 @@
 //! * `--reply-indent <N>` — number of spaces to indent each reply nesting
 //!   level in the table (default 2). The `[list] reply_indent` config value is
 //!   used when the flag is absent.
+//! * `--color-signed-char <SPEC>` — the color of the signed kind character
+//!   (overrides the `kind_char` column color for signed posts).
 //!
 //! Colors are emitted only when stdout is a terminal, unless overridden with
 //! the global `--force-color` (always emit) or `--no-color` (never emit)
