@@ -92,12 +92,12 @@ pub struct KindChars {
 }
 
 impl Default for KindChars {
-    /// `✎` for posts, `➕` for follows and `↩` for replies.
+    /// `✎` for posts, `➕` for follows and `⤷` for replies.
     fn default() -> Self {
         KindChars {
             post: '✎',
             follow: '➕',
-            reply: '↩',
+            reply: '⤷',
         }
     }
 }
@@ -1108,7 +1108,7 @@ mod tests {
                 &fields,
                 0
             ),
-            "↩"
+            "⤷"
         );
         let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'));
         assert_eq!(

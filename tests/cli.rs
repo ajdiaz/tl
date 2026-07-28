@@ -653,7 +653,7 @@ fn reply_is_threaded_under_parent() {
     // from the display, so only the reply text is shown.
     let list = ok(&data, &config, &["list"]);
     assert!(list.contains("original question"), "list was:\n{list}");
-    assert!(list.contains("↩    great answer"), "list was:\n{list}");
+    assert!(list.contains("⤷    great answer"), "list was:\n{list}");
     assert!(list.contains("great answer"), "list was:\n{list}");
     let orig_pos = list.find("original question").expect("parent in list");
     let reply_pos = list.find("great answer").expect("reply in list");
@@ -952,7 +952,7 @@ fn list_reply_indent_nests_replies() {
         .lines()
         .find(|l| l.contains("a reply"))
         .expect("reply line");
-    assert!(reply_line.contains("↩    a reply"), "default:\n{default}");
+    assert!(reply_line.contains("⤷    a reply"), "default:\n{default}");
 
     // The other columns stay aligned: both rows start with their id.
     let parent_line = default
@@ -968,6 +968,6 @@ fn list_reply_indent_nests_replies() {
         .lines()
         .find(|l| l.contains("a reply"))
         .expect("reply line");
-    assert!(reply_line.contains("↩        a reply"), "wide:\n{wide}");
+    assert!(reply_line.contains("⤷        a reply"), "wide:\n{wide}");
     assert!(timeline.exists());
 }
