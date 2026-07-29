@@ -190,13 +190,13 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 $ tl list
 1.  2026-08-01 15:25:30  alice  ✎  hello world 🌍
 2.  2026-08-01 15:20:00  bob    ⤷  nice one
-3.  2026-08-01 15:10:00  alice  ➕  follow https://example.com/bob/timeline.git
+3.  2026-08-01 15:10:00  alice  ✚  follow https://example.com/bob/timeline.git
 4.  2026-08-01 15:10:00  alice  ✎  first post!
 ```
 
 Every column is padded to the width of its widest value, so the fields line up
 vertically. The kind is shown as a single Unicode character: `✎` for posts,
-`➕` for follows and `⤷` for replies. Override them with
+`✚` for follows and `⤷` for replies. Override them with
 `--kind-post-char`, `--kind-follow-char` and `--kind-reply-char` (or the
 matching `[list]` config values), or show the kind name with
 `--fields id,date,user,kind,message`.

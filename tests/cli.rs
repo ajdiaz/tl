@@ -115,8 +115,8 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("bob"), "list was:\n{list}");
 
     // Each message carries a type, shown by default as a Unicode character:
-    // follows are ➕, posts are ✎.
-    assert!(list.contains("➕  follow"), "list was:\n{list}");
+    // follows are ✚, posts are ✎.
+    assert!(list.contains("✚  follow"), "list was:\n{list}");
     assert!(list.contains("✎  hello world"), "list was:\n{list}");
 
     // Each post is prefixed with a sequential id usable to reference it later.

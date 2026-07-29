@@ -126,7 +126,7 @@
 //! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
 //!   / `--kind-signed-char <C>` — the Unicode character used to render each
 //!   message kind in the table (the `kind_char` field). Defaults are `✎`,
-//!   `➕`, `⤷` and `✹` (signed); the `[list]` config values
+//!   `✚`, `⤷` and `✹` (signed); the `[list]` config values
 //!   `kind_post_char`, `kind_follow_char`, `kind_reply_char` and
 //!   `kind_signed_char` are used when the flags are absent.
 //!

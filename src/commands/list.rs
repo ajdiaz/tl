@@ -95,12 +95,12 @@ pub struct KindChars {
 }
 
 impl Default for KindChars {
-    /// `✎` for posts, `➕` for follows, `⤷` for replies and `✹` for signed
+    /// `✎` for posts, `✚` for follows, `⤷` for replies and `✹` for signed
     /// messages.
     fn default() -> Self {
         KindChars {
             post: '✎',
-            follow: '➕',
+            follow: '✚',
             reply: '⤷',
             signed: '✹',
         }
