@@ -476,13 +476,25 @@ pub fn render_table(
         })
         .collect();
 
+    // When at least one message is signed, the kind column is exactly two
+    // characters wide for every row (signed char + kind char) so the table
+    // stays vertically aligned; unsigned rows get a leading space in the
+    // signed slot. Without any signed message the column keeps its natural
+    // width.
+    let any_signed = posts.iter().any(|p| p.commit.signed);
+    let kind_col = fields.iter().position(|f| *f == Field::KindChar);
+
     let widths: Vec<usize> = (0..fields.len())
         .map(|col| {
-            cells
-                .iter()
-                .map(|row| row[col].chars().count())
-                .max()
-                .unwrap_or(0)
+            if Some(col) == kind_col && any_signed {
+                2
+            } else {
+                cells
+                    .iter()
+                    .map(|row| row[col].chars().count())
+                    .max()
+                    .unwrap_or(0)
+            }
         })
         .collect();
 
@@ -498,7 +510,13 @@ pub fn render_table(
                         cell.clone()
                     } else {
                         let pad = widths[col].saturating_sub(cell.chars().count());
-                        format!("{cell}{}", " ".repeat(pad))
+                        if Some(col) == kind_col && any_signed && !signed {
+                            // Reserve the leading space for the missing signed
+                            // character so the kind char stays aligned.
+                            format!("{}{cell}", " ".repeat(pad))
+                        } else {
+                            format!("{cell}{}", " ".repeat(pad))
+                        }
                     };
                     colors.paint(fields[col], signed, &padded)
                 })
