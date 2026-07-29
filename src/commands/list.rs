@@ -6,6 +6,7 @@
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+use unicode_width::UnicodeWidthStr;
 
 use crate::config::Config;
 use crate::git::{Commit, Git};
@@ -476,25 +477,22 @@ pub fn render_table(
         })
         .collect();
 
-    // When at least one message is signed, the kind column is exactly two
-    // characters wide for every row (signed char + kind char) so the table
-    // stays vertically aligned; unsigned rows get a leading space in the
-    // signed slot. Without any signed message the column keeps its natural
-    // width.
-    let any_signed = posts.iter().any(|p| p.commit.signed);
+    // Column widths are measured in terminal display cells (not Unicode
+    // scalar count) via `unicode-width`, so wide glyphs such as the 🔏 signed
+    // character occupy two cells and the table stays vertically aligned. The
+    // kind column is right-aligned: signed rows show `{signed}{kind}`
+    // (e.g. `🔏✎`), and unsigned rows get leading spaces in the signed slot so
+    // every kind character lines up. Without any signed message the column
+    // keeps its natural width.
     let kind_col = fields.iter().position(|f| *f == Field::KindChar);
 
     let widths: Vec<usize> = (0..fields.len())
         .map(|col| {
-            if Some(col) == kind_col && any_signed {
-                2
-            } else {
-                cells
-                    .iter()
-                    .map(|row| row[col].chars().count())
-                    .max()
-                    .unwrap_or(0)
-            }
+            cells
+                .iter()
+                .map(|row| UnicodeWidthStr::width(row[col].as_str()))
+                .max()
+                .unwrap_or(0)
         })
         .collect();
 
@@ -509,9 +507,9 @@ pub fn render_table(
                     let padded = if col + 1 == fields.len() {
                         cell.clone()
                     } else {
-                        let pad = widths[col].saturating_sub(cell.chars().count());
-                        if Some(col) == kind_col && any_signed && !signed {
-                            // Reserve the leading space for the missing signed
+                        let pad = widths[col].saturating_sub(UnicodeWidthStr::width(cell.as_str()));
+                        if Some(col) == kind_col {
+                            // Reserve the leading space(s) for a missing signed
                             // character so the kind char stays aligned.
                             format!("{}{cell}", " ".repeat(pad))
                         } else {
