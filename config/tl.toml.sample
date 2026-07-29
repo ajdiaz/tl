@@ -121,8 +121,8 @@ push_url = "git@example.com:alice/timeline.git"
 # table (instead of the post/follow/reply character). The `--kind-signed-char`
 # flag overrides this value.
 #
-# Default: "🔏"
-# kind_signed_char = "🔏"
+# Default: "✹"
+# kind_signed_char = "✹"
 
 # Master switch for the colors used in the `tl list` table. When true, colors
 # are only emitted when stdout is a terminal. The `--no-color` and

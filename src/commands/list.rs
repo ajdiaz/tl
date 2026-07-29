@@ -95,14 +95,14 @@ pub struct KindChars {
 }
 
 impl Default for KindChars {
-    /// `✎` for posts, `➕` for follows, `⤷` for replies and `🔏` for signed
+    /// `✎` for posts, `➕` for follows, `⤷` for replies and `✹` for signed
     /// messages.
     fn default() -> Self {
         KindChars {
             post: '✎',
             follow: '➕',
             reply: '⤷',
-            signed: '🔏',
+            signed: '✹',
         }
     }
 }
@@ -260,7 +260,7 @@ impl Field {
             Field::KindChar => {
                 if post.commit.signed {
                     // The signed character precedes the kind character so both
-                    // are visible, e.g. `🔏✎` for a signed post.
+                    // are visible, e.g. `✹✎` for a signed post.
                     format!(
                         "{}{}",
                         kind_chars.signed,
@@ -478,12 +478,11 @@ pub fn render_table(
         .collect();
 
     // Column widths are measured in terminal display cells (not Unicode
-    // scalar count) via `unicode-width`, so wide glyphs such as the 🔏 signed
-    // character occupy two cells and the table stays vertically aligned. The
-    // kind column is right-aligned: signed rows show `{signed}{kind}`
-    // (e.g. `🔏✎`), and unsigned rows get leading spaces in the signed slot so
-    // every kind character lines up. Without any signed message the column
-    // keeps its natural width.
+    // scalar count) via `unicode-width`, so wide glyphs occupy two cells and
+    // the table stays vertically aligned. The kind column is right-aligned:
+    // signed rows show `{signed}{kind}` (e.g. `✹✎`), and unsigned rows get
+    // leading spaces in the signed slot so every kind character lines up.
+    // Without any signed message the column keeps its natural width.
     let kind_col = fields.iter().position(|f| *f == Field::KindChar);
 
     let widths: Vec<usize> = (0..fields.len())
@@ -1227,7 +1226,7 @@ mod tests {
         assert_eq!(row, "post+signed");
 
         // The kind char shows the signed character followed by the kind
-        // character, so no information is lost: `🔏✎` for a signed post.
+        // character, so no information is lost: `✹✎` for a signed post.
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1236,7 +1235,7 @@ mod tests {
             &Field::parse("kind_char").expect("parse"),
             0,
         );
-        assert_eq!(row, "🔏✎");
+        assert_eq!(row, "✹✎");
 
         // The signed char is configurable and still precedes the kind char.
         let custom = KindChars::from_options(None, None, None, Some('S'));

@@ -201,9 +201,9 @@ vertically. The kind is shown as a single Unicode character: `✎` for posts,
 matching `[list]` config values), or show the kind name with
 `--fields id,date,user,kind,message`.
 
-**Signed posts are flagged**: the kind column shows a lock `🔏` (configurable
+**Signed posts are flagged**: the kind column shows `✹` (configurable
 with `--kind-signed-char`, color with `--color-signed-char`) followed by the
-kind character, e.g. `🔏✎` for a signed post — so you never lose the kind.
+kind character, e.g. `✹✎` for a signed post — so you never lose the kind.
 The kind name becomes `post+signed`, `follow+signed` or `reply+signed`. Run
 `tl verify <ID>` to check a signature.
 

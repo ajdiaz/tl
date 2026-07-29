@@ -126,13 +126,13 @@
 //! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
 //!   / `--kind-signed-char <C>` — the Unicode character used to render each
 //!   message kind in the table (the `kind_char` field). Defaults are `✎`,
-//!   `➕`, `⤷` and `🔏` (signed); the `[list]` config values
+//!   `➕`, `⤷` and `✹` (signed); the `[list]` config values
 //!   `kind_post_char`, `kind_follow_char`, `kind_reply_char` and
 //!   `kind_signed_char` are used when the flags are absent.
 //!
 //! Signed posts are flagged in the table: the kind name becomes `post+signed`,
 //! `follow+signed` or `reply+signed`, and the `kind_char` column shows the
-//! signed character followed by the kind character (e.g. `🔏✎`), so the kind
+//! signed character followed by the kind character (e.g. `✹✎`), so the kind
 //! is never lost.
 //! * `--color-<field> <SPEC>` — the color of a table column, as
 //!   `foreground,background,modifier` (e.g. `red,yellow,bold` or

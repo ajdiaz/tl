@@ -1104,12 +1104,11 @@ fn list_flags_signed_posts() {
     git(&timeline, &["update-ref", "HEAD", &signed_hash]);
 
     // Default list: the signed post shows the signed character followed by the
-    // kind character (`🔏✎`). The signed char is a wide glyph (two display
-    // cells), so the kind column is sized to 3 cells and the plain post's kind
-    // char is padded on the left to line up.
+    // kind character (`✹✎`). The kind column is sized to 2 cells and the plain
+    // post's kind char is padded on the left to line up.
     let list = ok(&data, &config, &["list"]);
-    assert!(list.contains("🔏✎  signed post"), "list:\n{list}");
-    assert!(list.contains("  ✎  plain post"), "list:\n{list}");
+    assert!(list.contains("✹✎  signed post"), "list:\n{list}");
+    assert!(list.contains(" ✎  plain post"), "list:\n{list}");
 
     // Kind names append +signed.
     let names = ok(&data, &config, &["list", "--fields", "id,kind,message"]);
