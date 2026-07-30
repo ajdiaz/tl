@@ -151,7 +151,8 @@
 //!   color_message_url` config value is used when the flag is absent.
 //! * `--regex-message-url <REGEX>` — the regular expression used to match URLs
 //!   inside the message column; every match is painted with the URL color
-//!   (default `https?://[^\s]+`, i.e. `http://` and `https://` URLs). The
+//!   (default `(https?|file)://[^\s]*[^\s.,;!?()]`, matching `http://`,
+//!   `https://` and `file://` URLs without trailing punctuation). The
 //!   `[list] regex_message_url` config value is used when the flag is absent.
 //!   A malformed regex is reported before any post is listed.
 //!

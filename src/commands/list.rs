@@ -304,9 +304,9 @@ pub struct TableColors {
 impl Default for TableColors {
     /// A sensible default palette: ids, kinds, users and accounts are
     /// highlighted, everything else is plain. URLs in messages are underlined
-    /// and bright blue by default; the default URL regex matches `http` and
-    /// `https` URLs. Colors are disabled until explicitly enabled (e.g. when
-    /// stdout is a terminal or `--force-color`).
+    /// and bright blue by default; the default URL regex matches `http`,
+    /// `https` and `file` URLs. Colors are disabled until explicitly enabled
+    /// (e.g. when stdout is a terminal or `--force-color`).
     fn default() -> Self {
         Self {
             enabled: false,
@@ -336,7 +336,7 @@ impl Default for TableColors {
             },
             signed: crate::color::ColorSpec::parse("green,bold").ok(),
             url: crate::color::ColorSpec::parse("bright_blue,underline").ok(),
-            url_regex: regex::Regex::new(r"https?://[^\s]+").ok(),
+            url_regex: regex::Regex::new(r"(https?|file)://[^\s]*[^\s.,;!?()]").ok(),
         }
     }
 }
@@ -1466,19 +1466,25 @@ mod tests {
     }
 
     #[test]
-    fn table_colors_default_url_regex_matches_http_urls() {
+    fn table_colors_default_url_regex_matches_http_file_urls() {
         let mut colors = TableColors::default();
         colors.set_enabled(true);
-        // The default URL color highlights http(s) URLs and leaves the rest of
-        // the message (which has no field color) as-is.
-        let painted = colors.paint_message("see https://example.com/x and http://y.z");
-        // The URL is wrapped in the default bright-blue, underline spec.
+        // The default URL color highlights http(s) and file URLs and leaves
+        // the rest of the message (which has no field color) as-is.
+        let painted =
+            colors.paint_message("see https://example.com/x, http://y.z and file:///etc/hosts");
+        // The URL is wrapped in the default bright-blue, underline spec. A
+        // trailing punctuation mark is left outside the highlighted match.
         assert!(
-            painted.contains("\x1b[38;5;12;4mhttps://example.com/x\x1b[0m"),
+            painted.contains("\x1b[38;5;12;4mhttps://example.com/x\x1b[0m,"),
             "painted: {painted:?}"
         );
         assert!(
             painted.contains("\x1b[38;5;12;4mhttp://y.z\x1b[0m"),
+            "painted: {painted:?}"
+        );
+        assert!(
+            painted.contains("\x1b[38;5;12;4mfile:///etc/hosts\x1b[0m"),
             "painted: {painted:?}"
         );
         assert!(painted.contains("and"), "painted: {painted:?}");

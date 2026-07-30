@@ -257,7 +257,7 @@ Options:
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
 | `--color-signed-char <SPEC>` | Color of the signed kind character.              |
 | `--color-message-url <SPEC>` | Color used to highlight URLs in the message column (default `bright_blue,underline`). |
-| `--regex-message-url <RE>` | Regex used to match URLs in the message column (default `https?://[^\s]+`). |
+| `--regex-message-url <RE>` | Regex used to match URLs in the message column (default `(https?\|file)://[^\s]*[^\s.,;!?()]`). |
 | `--reply-indent <N>`     | Spaces to indent each reply nesting level (default 2).   |
 
 Table colors are only emitted when stdout is a terminal. Override with

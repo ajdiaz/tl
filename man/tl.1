@@ -155,7 +155,7 @@ Color used to highlight URLs found in the message column (default
 .TP
 .BI "\-\-regex\-message\-url " RE
 Regular expression used to match URLs inside the message column (default
-.BR https?://[^\\s]+ ).
+.BR "(https?|file)://[^\\s]*[^\\s.,;!?()]" ).
 Every match is painted with the URL color; a malformed regex is reported
 before any post is listed.
 .PP

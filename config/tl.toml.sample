@@ -162,8 +162,9 @@ push_url = "git@example.com:alice/timeline.git"
 # `tl list` table. Every match is painted with the `color_message_url` color.
 # The `--regex-message-url` flag overrides this value.
 #
-# Default: "https?://[^\s]+" (matches http:// and https:// URLs).
-# regex_message_url = "https?://[^\s]+"
+# Default: "(https?|file)://[^\s]*[^\s.,;!?()]" (matches http://, https:// and
+# file:// URLs without a trailing punctuation mark).
+# regex_message_url = "(https?|file)://[^\s]*[^\s.,;!?()]"
 
 # ----------------------------------------------------------------------------
 # [sign] — options for signing posts
