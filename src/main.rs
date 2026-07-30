@@ -194,6 +194,12 @@ struct ListArgs {
     /// Color for the signed kind character (`foreground,background,modifier`).
     #[arg(long)]
     color_signed_char: Option<String>,
+    /// Color used to highlight URLs found in the message column.
+    #[arg(long)]
+    color_message_url: Option<String>,
+    /// Regex used to match URLs inside the message column.
+    #[arg(long)]
+    regex_message_url: Option<String>,
     /// Number of spaces to indent each reply nesting level.
     #[arg(long)]
     reply_indent: Option<usize>,
@@ -472,6 +478,25 @@ fn resolve_table_colors(
     }
     if let Some(spec) = args.color_signed_char.as_deref() {
         colors.set_signed(tl::color::ColorSpec::parse(spec)?);
+    }
+
+    // URL highlighting in the message column: the CLI flag wins over config,
+    // and both fall back to the built-in default (bright-blue, underlined).
+    let url_spec = args
+        .color_message_url
+        .as_deref()
+        .or(config.list.color_message_url.as_deref());
+    if let Some(spec) = url_spec {
+        colors.set_url_color(tl::color::ColorSpec::parse(spec)?);
+    }
+    let url_regex = args
+        .regex_message_url
+        .as_deref()
+        .or(config.list.regex_message_url.as_deref());
+    if let Some(pattern) = url_regex {
+        let re = regex::Regex::new(pattern)
+            .map_err(|e| anyhow::anyhow!("invalid URL regex `{pattern}`: {e}"))?;
+        colors.set_url_regex(re);
     }
 
     let enabled = if no_color {

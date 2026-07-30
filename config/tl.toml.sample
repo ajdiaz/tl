@@ -150,6 +150,21 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: 2.
 # reply_indent = 2
 
+# Color used to highlight URLs found in the message column of the `tl list`
+# table. The value is a `foreground,background,modifier` specification like
+# the per-field colors above. The `--color-message-url` flag overrides this
+# value.
+#
+# Default: "bright_blue,underline".
+# color_message_url = "bright_blue,underline"
+
+# Regular expression used to find URLs inside the message column of the
+# `tl list` table. Every match is painted with the `color_message_url` color.
+# The `--regex-message-url` flag overrides this value.
+#
+# Default: "https?://[^\s]+" (matches http:// and https:// URLs).
+# regex_message_url = "https?://[^\s]+"
+
 # ----------------------------------------------------------------------------
 # [sign] — options for signing posts
 # ----------------------------------------------------------------------------

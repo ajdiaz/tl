@@ -932,6 +932,58 @@ fn list_bad_color_spec_fails() {
 }
 
 #[test]
+fn list_highlights_urls_in_messages() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "check https://example.com/x now"]);
+
+    // The default URL color (bright blue + underline) wraps each matched URL.
+    let forced = ok(&data, &config, &["list", "--force-color"]);
+    assert!(
+        forced.contains("\x1b[38;5;12;4mhttps://example.com/x\x1b[0m"),
+        "forced:\n{forced:?}"
+    );
+    assert!(forced.contains("check"), "forced:\n{forced:?}");
+
+    // Without color the URL is left plain.
+    let plain = ok(&data, &config, &["list", "--no-color"]);
+    assert!(plain.contains("check https://example.com/x now"));
+
+    // A custom regex paints a different pattern.
+    let handles = ok(
+        &data,
+        &config,
+        &["list", "--force-color", "--regex-message-url", "example"],
+    );
+    assert!(
+        handles.contains("\x1b[38;5;12;4mexample\x1b[0m"),
+        "handles:\n{handles:?}"
+    );
+}
+
+#[test]
+fn list_bad_url_regex_fails() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "x"]);
+    let out = tl(&data, &config, &["list", "--regex-message-url", "("]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid URL regex"));
+}
+
+#[test]
 fn list_reply_indent_nests_replies() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

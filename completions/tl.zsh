@@ -75,6 +75,8 @@ _tl() {
                         '--color-message-id[Color of the message_id column]:spec:' \
                         '--color-parent[Color of the parent column]:spec:' \
                         '--color-signed-char[Color of the signed kind character]:spec:' \
+                        '--color-message-url[Color used to highlight URLs in the message column]:spec:' \
+                        '--regex-message-url[Regex used to match URLs in the message column]:re:' \
                         '--help[Print help information]'
                     ;;
                 post)

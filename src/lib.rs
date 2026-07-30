@@ -146,6 +146,14 @@
 //!   used when the flag is absent.
 //! * `--color-signed-char <SPEC>` — the color of the signed kind character
 //!   (overrides the `kind_char` column color for signed posts).
+//! * `--color-message-url <SPEC>` — the color used to highlight URLs found in
+//!   the message column (default `bright_blue,underline`). The `[list]
+//!   color_message_url` config value is used when the flag is absent.
+//! * `--regex-message-url <REGEX>` — the regular expression used to match URLs
+//!   inside the message column; every match is painted with the URL color
+//!   (default `https?://[^\s]+`, i.e. `http://` and `https://` URLs). The
+//!   `[list] regex_message_url` config value is used when the flag is absent.
+//!   A malformed regex is reported before any post is listed.
 //!
 //! Colors are emitted only when stdout is a terminal, unless overridden with
 //! the global `--force-color` (always emit) or `--no-color` (never emit)

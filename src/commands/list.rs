@@ -286,7 +286,8 @@ impl Field {
 ///
 /// Holds an optional [`crate::color::ColorSpec`] for every selectable field,
 /// plus a global switch. When the switch is off (e.g. `--no-color`) cells are
-/// returned unpainted.
+/// returned unpainted. URLs found in the message column can additionally be
+/// highlighted with their own color and matching regex.
 #[derive(Debug, Clone)]
 pub struct TableColors {
     enabled: bool,
@@ -294,12 +295,18 @@ pub struct TableColors {
     /// Color used for the signed kind character (overrides the `KindChar`
     /// field color for signed posts).
     signed: Option<crate::color::ColorSpec>,
+    /// Color used to highlight URLs inside the message column.
+    url: Option<crate::color::ColorSpec>,
+    /// Regex used to find URLs inside the message column.
+    url_regex: Option<regex::Regex>,
 }
 
 impl Default for TableColors {
     /// A sensible default palette: ids, kinds, users and accounts are
-    /// highlighted, everything else is plain. Colors are disabled until
-    /// explicitly enabled (e.g. when stdout is a terminal or `--force-color`).
+    /// highlighted, everything else is plain. URLs in messages are underlined
+    /// and bright blue by default; the default URL regex matches `http` and
+    /// `https` URLs. Colors are disabled until explicitly enabled (e.g. when
+    /// stdout is a terminal or `--force-color`).
     fn default() -> Self {
         Self {
             enabled: false,
@@ -328,6 +335,8 @@ impl Default for TableColors {
                 s
             },
             signed: crate::color::ColorSpec::parse("green,bold").ok(),
+            url: crate::color::ColorSpec::parse("bright_blue,underline").ok(),
+            url_regex: regex::Regex::new(r"https?://[^\s]+").ok(),
         }
     }
 }
@@ -359,6 +368,56 @@ impl TableColors {
     /// * `spec` — the color specification to use.
     pub fn set_signed(&mut self, spec: crate::color::ColorSpec) {
         self.signed = Some(spec);
+    }
+
+    /// Override the color used to highlight URLs inside the message column.
+    ///
+    /// # Arguments
+    ///
+    /// * `spec` — the color specification to use.
+    pub fn set_url_color(&mut self, spec: crate::color::ColorSpec) {
+        self.url = Some(spec);
+    }
+
+    /// Override the regex used to find URLs inside the message column.
+    ///
+    /// # Arguments
+    ///
+    /// * `re` — the compiled regex to use.
+    pub fn set_url_regex(&mut self, re: regex::Regex) {
+        self.url_regex = Some(re);
+    }
+
+    /// Paint a message cell, highlighting any URLs with their dedicated color.
+    ///
+    /// When colors are disabled the text is returned unchanged. When no URL
+    /// color or regex is configured, the message is painted like any other
+    /// field. Otherwise each URL matched by the regex is painted with the URL
+    /// color and the surrounding text with the `message` field color.
+    ///
+    /// # Arguments
+    ///
+    /// * `text` — the message cell value.
+    ///
+    /// # Returns
+    ///
+    /// The painted text.
+    pub fn paint_message(&self, text: &str) -> String {
+        if !self.enabled {
+            return text.to_string();
+        }
+        let (Some(url_spec), Some(regex)) = (&self.url, &self.url_regex) else {
+            return self.paint(Field::Message, false, text);
+        };
+        let mut out = String::with_capacity(text.len());
+        let mut last = 0;
+        for m in regex.find_iter(text) {
+            out.push_str(&self.paint(Field::Message, false, &text[last..m.start()]));
+            out.push_str(&url_spec.paint(&text[m.start()..m.end()]));
+            last = m.end();
+        }
+        out.push_str(&self.paint(Field::Message, false, &text[last..]));
+        out
     }
 
     /// Paint a cell's value for a field, honouring the enabled switch.
@@ -426,7 +485,11 @@ pub fn render_row(
             if *f == Field::Message {
                 cell = format!("{indent}{cell}");
             }
-            colors.paint(*f, post.commit.signed, &cell)
+            if *f == Field::Message {
+                colors.paint_message(&cell)
+            } else {
+                colors.paint(*f, post.commit.signed, &cell)
+            }
         })
         .collect::<Vec<_>>()
         .join("  ")
@@ -515,7 +578,11 @@ pub fn render_table(
                             format!("{cell}{}", " ".repeat(pad))
                         }
                     };
-                    colors.paint(fields[col], signed, &padded)
+                    if fields[col] == Field::Message {
+                        colors.paint_message(&padded)
+                    } else {
+                        colors.paint(fields[col], signed, &padded)
+                    }
                 })
                 .collect::<Vec<_>>()
                 .join("  ")
@@ -1396,6 +1463,54 @@ mod tests {
         );
         // A field with no spec is unchanged.
         assert_eq!(colors.paint(Field::Message, false, "hi"), "hi");
+    }
+
+    #[test]
+    fn table_colors_default_url_regex_matches_http_urls() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        // The default URL color highlights http(s) URLs and leaves the rest of
+        // the message (which has no field color) as-is.
+        let painted = colors.paint_message("see https://example.com/x and http://y.z");
+        // The URL is wrapped in the default bright-blue, underline spec.
+        assert!(
+            painted.contains("\x1b[38;5;12;4mhttps://example.com/x\x1b[0m"),
+            "painted: {painted:?}"
+        );
+        assert!(
+            painted.contains("\x1b[38;5;12;4mhttp://y.z\x1b[0m"),
+            "painted: {painted:?}"
+        );
+        assert!(painted.contains("and"), "painted: {painted:?}");
+    }
+
+    #[test]
+    fn table_colors_url_regex_and_color_overridable() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        colors.set_url_color(crate::color::ColorSpec::parse("green").expect("parse"));
+        colors.set_url_regex(regex::Regex::new(r"@[A-Za-z0-9_]+").expect("regex"));
+        let painted = colors.paint_message("ping @alice at @bob");
+        assert_eq!(
+            painted,
+            "ping \x1b[38;5;2m@alice\x1b[0m at \x1b[38;5;2m@bob\x1b[0m"
+        );
+    }
+
+    #[test]
+    fn table_colors_paint_message_disabled_returns_text() {
+        let colors = TableColors::default(); // disabled by default
+        assert_eq!(
+            colors.paint_message("https://example.com/x"),
+            "https://example.com/x"
+        );
+    }
+
+    #[test]
+    fn table_colors_paint_message_no_url_matches_unchanged() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        assert_eq!(colors.paint_message("no url here"), "no url here");
     }
 
     #[test]

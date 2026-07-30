@@ -47,3 +47,5 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l color-repo -r -d 'Color 
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-message-id -r -d 'Color of the message_id column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-parent -r -d 'Color of the parent column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-signed-char -r -d 'Color of the signed kind character'
+complete -c tl -n '__fish_seen_subcommand_from list' -l color-message-url -r -d 'Color used to highlight URLs in the message column'
+complete -c tl -n '__fish_seen_subcommand_from list' -l regex-message-url -r -d 'Regex used to match URLs in the message column'

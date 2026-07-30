@@ -186,6 +186,16 @@ pub struct List {
     /// The CLI `--reply-indent` flag overrides this value.
     #[serde(default)]
     pub reply_indent: Option<usize>,
+    /// Color used to highlight URLs found in the message column of the table.
+    ///
+    /// The CLI `--color-message-url` flag overrides this value.
+    #[serde(default)]
+    pub color_message_url: Option<String>,
+    /// Regex used to match URLs inside the message column of the table.
+    ///
+    /// The CLI `--regex-message-url` flag overrides this value.
+    #[serde(default)]
+    pub regex_message_url: Option<String>,
 }
 
 impl Config {
@@ -462,6 +472,8 @@ mod tests {
             "color",
             "colors",
             "reply_indent",
+            "color_message_url",
+            "regex_message_url",
             "program",
             "key",
             "gpg_program",
@@ -496,6 +508,8 @@ mod tests {
             .colors
             .insert("user".to_string(), "cyan".to_string());
         full.list.reply_indent = Some(4);
+        full.list.color_message_url = Some("underline".into());
+        full.list.regex_message_url = Some(r"https?://[^\s]+".into());
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         full.sign.gpg_program = Some("my-gpg".into());
@@ -530,6 +544,11 @@ mod tests {
             Some("cyan")
         );
         assert_eq!(round.list.reply_indent, Some(4));
+        assert_eq!(round.list.color_message_url.as_deref(), Some("underline"));
+        assert_eq!(
+            round.list.regex_message_url.as_deref(),
+            Some(r"https?://[^\s]+")
+        );
         assert_eq!(round.sign_program(), "pqp");
         assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
         assert_eq!(round.gpg_program(), "my-gpg");
