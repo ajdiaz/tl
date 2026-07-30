@@ -133,6 +133,12 @@ pub struct Sign {
     /// The `--signer` flag on `tl post` / `tl reply` overrides this value.
     #[serde(default)]
     pub key: Option<String>,
+    /// Path to the `gpg` binary used to verify OpenPGP-signed posts.
+    ///
+    /// `gpg` is only invoked on a tl-owned keyring (see [`crate::keyring`]);
+    /// the user's default keyring is never touched.
+    #[serde(default)]
+    pub gpg_program: Option<String>,
 }
 
 /// Options that tune the `list` command.
@@ -321,6 +327,15 @@ impl Config {
     pub fn sign_key(&self) -> Option<&str> {
         self.sign.key.as_deref()
     }
+
+    /// The path to the `gpg` binary used to verify OpenPGP-signed posts.
+    ///
+    /// # Returns
+    ///
+    /// The configured program path, or the default `gpg`.
+    pub fn gpg_program(&self) -> &str {
+        self.sign.gpg_program.as_deref().unwrap_or("gpg")
+    }
 }
 
 #[cfg(test)]
@@ -391,6 +406,12 @@ mod tests {
     }
 
     #[test]
+    fn gpg_program_defaults_to_gpg() {
+        let cfg = Config::default();
+        assert_eq!(cfg.gpg_program(), "gpg");
+    }
+
+    #[test]
     fn malformed_file_is_error() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
@@ -443,6 +464,7 @@ mod tests {
             "reply_indent",
             "program",
             "key",
+            "gpg_program",
             "[sign]",
         ] {
             assert!(
@@ -476,6 +498,7 @@ mod tests {
         full.list.reply_indent = Some(4);
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
+        full.sign.gpg_program = Some("my-gpg".into());
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
@@ -509,6 +532,7 @@ mod tests {
         assert_eq!(round.list.reply_indent, Some(4));
         assert_eq!(round.sign_program(), "pqp");
         assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
+        assert_eq!(round.gpg_program(), "my-gpg");
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

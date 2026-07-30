@@ -1115,3 +1115,122 @@ fn list_flags_signed_posts() {
     assert!(names.contains("post+signed"), "names:\n{names}");
     assert!(names.contains("post         plain post"), "names:\n{names}");
 }
+
+#[test]
+fn verify_imports_author_key_from_followed_timeline() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // A fake `pqp` binary that records every invocation. It refuses to verify
+    // unless pointed at a tl-owned keyring (simulating "the author's key is not
+    // available"), and accepts imports and keyring-backed verification.
+    let fake_bin = dir.path().join("pqp");
+    let log = dir.path().join("pqp.log");
+    std::fs::write(
+        &fake_bin,
+        format!(
+            "#!/bin/sh\n\
+             echo \"$@\" >> \"{log}\"\n\
+             case \" $* \" in\n\
+               *\" import \"*) echo \"Imported: ok\"; exit 0 ;;\n\
+               *\" --keyring-path \"*) echo \"Verified: ok\"; exit 0 ;;\n\
+             esac\n\
+             echo \"no key available\" >&2\n\
+             exit 1\n",
+            log = log.display()
+        ),
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+
+    // Pre-seed the signer config so `create` preserves it when it saves.
+    std::fs::create_dir_all(config.parent().unwrap()).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!("[sign]\nprogram = \"{}\"\n", fake_bin.display()),
+    )
+    .expect("write config");
+    let alice_remote = make_remote_remote(dir.path(), "alice-remote", "alice remote post");
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--pull-url",
+            &alice_remote.to_string_lossy(),
+            "--push-url",
+            "git@example.com:alice/timeline.git",
+        ],
+    );
+
+    // A remote timeline owned by "bob" that publishes its post-quantum public
+    // key as a `PQPKEY` file in the root and carries a signed post (a commit
+    // with a `gpgsig` header).
+    let remote = dir.path().join("bob");
+    std::fs::create_dir_all(&remote).expect("mkdir");
+    git(&remote, &["init", "--quiet", "-b", "main"]);
+    git(&remote, &["config", "user.email", "bob@example.com"]);
+    git(&remote, &["config", "user.name", "bob"]);
+    std::fs::write(remote.join("PQPKEY"), "PQP PUBLIC KEY 1234567890abcdef\n")
+        .expect("write PQPKEY");
+    git(&remote, &["add", "PQPKEY"]);
+    let tree = git(&remote, &["write-tree"]).trim().to_string();
+    let unsigned = git(&remote, &["commit-tree", &tree, "-m", "signed from bob"])
+        .trim()
+        .to_string();
+    let payload = git(&remote, &["cat-file", "commit", &unsigned]);
+    let sig = "ML-DSA+SHA3-256+BASE64::QUJDREVG";
+    let payload_str = payload.clone();
+    let blank = payload_str.find("\n\n").expect("blank");
+    let head = &payload_str[..blank + 1];
+    let body = &payload_str[blank + 1..];
+    let signed_content = format!("{head}gpgsig {sig}\n{body}");
+    let tmp = dir.path().join("bob-signed-commit.txt");
+    std::fs::write(&tmp, &signed_content).expect("write");
+    let signed_hash = git(
+        &remote,
+        &["hash-object", "-t", "commit", "-w", &tmp.to_string_lossy()],
+    )
+    .trim()
+    .to_string();
+    git(&remote, &["update-ref", "HEAD", &signed_hash]);
+
+    // Follow bob and fetch, so the PQPKEY is present in the submodule's root.
+    ok(
+        &data,
+        &config,
+        &["follow", &remote.to_string_lossy(), "--alias", "bob"],
+    );
+    ok(&data, &config, &["sync"]);
+
+    // Locate the signed post's sequential id.
+    let list = ok(&data, &config, &["list"]);
+    let line = list
+        .lines()
+        .find(|l| l.contains("signed from bob"))
+        .expect("signed post in list");
+    let id = line.trim_start().split('.').next().unwrap().trim();
+
+    // The first verify attempt has no author key, so tl imports the PQPKEY
+    // from bob's timeline and re-verifies against the tl-owned keyring.
+    let verified = ok(&data, &config, &["verify", id]);
+    assert!(verified.contains("valid signature"), "verify:\n{verified}");
+
+    // The fake pqp must have been called for both import and keyring-backed
+    // verification, always against the tl-owned keyring.
+    let calls = std::fs::read_to_string(&log).expect("read log");
+    assert!(calls.contains("import"), "calls:\n{calls}");
+    assert!(calls.contains("--keyring-path"), "calls:\n{calls}");
+    assert!(calls.contains("verify"), "calls:\n{calls}");
+
+    // The tl-owned keyring directory was created under the data root.
+    assert!(
+        data.join("keyring").join("pqp").is_dir(),
+        "the tl-owned keyring must be created"
+    );
+}

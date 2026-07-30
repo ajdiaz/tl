@@ -178,6 +178,13 @@
 //! sequential id. The commit's `gpgsig` header is checked with the external
 //! `pqp` tool (see [`sign`] and the `[sign]` config section).
 //!
+//! When the author's public key is not present locally, `tl` looks for a
+//! `PQPKEY` (or `PGPKEY` for OpenPGP signatures) file in the root of the
+//! author's timeline, imports it into the repository-owned keyring under the
+//! data directory (see [`keyring`]), and verifies against it — the user's
+//! default `pqp` and `gpg` keyrings are never modified. OpenPGP-signed posts
+//! are verified with the `gpg` binary from the `[sign] gpg_program` config.
+//!
 //! ```text
 //! tl verify 3
 //! ```
@@ -243,12 +250,15 @@
 //! The configuration file lives at `$XDG_CONFIG_HOME/tl/tl.toml` (or
 //! `~/.config/tl/tl.toml`). See [`config`] for the schema. A sample file is
 //! shipped at `config/tl.toml.sample` in the repository. The `[sign]` section
-//! configures the `pqp` program path and the default signing key.
+//! configures the `pqp`/`gpg` program paths and the default signing key.
 //!
 //! ## Storage layout
 //!
 //! ```text
 //! $XDG_DATA_HOME/tl/
+//! ├── keyring/              # public keys imported from followed timelines
+//! │   ├── gpg/              #   OpenPGP keys (GNUPGHOME for `gpg`)
+//! │   └── pqp/              #   post-quantum keys (keyring-path for `pqp`)
 //! └── repos/
 //!     └── <name>/              # one folder per repository
 //!         └── timeline/        # the repository timeline (a git repository)
@@ -278,5 +288,6 @@ pub mod commands;
 pub mod config;
 pub mod git;
 pub mod ids;
+pub mod keyring;
 pub mod paths;
 pub mod sign;

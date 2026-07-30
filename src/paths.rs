@@ -86,6 +86,19 @@ impl Paths {
     pub fn follow(&self, name: &str) -> PathBuf {
         self.timeline(name).join("FOLLOW")
     }
+
+    /// The tl-owned keyring directory.
+    ///
+    /// Public keys imported from followed timelines are stored here, under
+    /// format-specific subdirectories (`gpg` and `pqp`), so the user's default
+    /// keyrings are never modified.
+    ///
+    /// # Returns
+    ///
+    /// The keyring directory under the data root.
+    pub fn keyring(&self) -> PathBuf {
+        self.data_root.join("keyring")
+    }
 }
 
 #[cfg(test)]
@@ -112,6 +125,7 @@ mod tests {
                 .join("timeline")
                 .join("FOLLOW")
         );
+        assert_eq!(paths.keyring(), data.join("keyring"));
     }
 
     #[test]

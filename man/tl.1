@@ -212,6 +212,19 @@ identified by its sequential id. The commit's
 header is checked with the external
 .B pqp
 tool.
+When the author's public key is not available locally,
+.B tl
+looks for a
+.B PQPKEY
+(or
+.B PGPKEY
+for OpenPGP signatures) file in the root of the author's timeline, imports it
+into a dedicated tl-owned keyring under the data directory, and verifies
+against it. The user's default
+.B pqp
+and
+.B gpg
+keyrings are never modified.
 .TP
 .I ID
 The sequential id of the post to verify.
@@ -265,7 +278,9 @@ in the source tree for a commented example. The
 .B [sign]
 section configures the
 .B pqp
-program path and the default signing key.
+program path, the
+.B gpg
+program path used to verify OpenPGP-signed posts, and the default signing key.
 .SH ENVIRONMENT
 .B tl
 follows the XDG Base Directory Specification via the

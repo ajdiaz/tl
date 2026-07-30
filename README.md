@@ -33,6 +33,9 @@ Specification:
 
 ```text
 $XDG_DATA_HOME/tl/
+├── keyring/              # public keys imported from followed timelines
+│   ├── gpg/              #   OpenPGP keys (GNUPGHOME for `gpg`)
+│   └── pqp/              #   post-quantum keys (keyring-path for `pqp`)
 └── repos/
     └── <name>/              # one folder per repository
         └── timeline/        # the repository timeline (a git repository)
@@ -128,10 +131,15 @@ the `pqp` binary path is set with `[sign] program` (default `pqp`):
 [sign]
 program = "pqp"
 key = "a1b2c3d4e5f6a7b8"
+gpg_program = "gpg"
 ```
 
 `tl verify <ID>` reconstructs the exact commit payload the signature covers
-and checks it with `pqp verify`, so tampering is detected.
+and checks it with `pqp verify`, so tampering is detected. If the author's
+public key is not available locally, `tl` looks for a `PQPKEY` (or `PGPKEY`
+for OpenPGP signatures) file in the root of the author's timeline, imports it
+into a dedicated keyring under the tl data directory, and verifies against it —
+your own `pqp`/`gpg` keyrings are never touched.
 
 ### 🔧 Raw git access
 
