@@ -169,6 +169,10 @@ pub struct List {
     ///
     /// The CLI `--kind-signed-char` flag overrides this value.
     pub kind_signed_char: Option<char>,
+    /// Character prefixed to the user name/id in the user column of the table.
+    ///
+    /// The CLI `--user-char` flag overrides this value.
+    pub user_char: Option<char>,
     /// Master switch for table colors.
     ///
     /// When `true` (the default) colors are used only when stdout is a
@@ -469,6 +473,7 @@ mod tests {
             "kind_follow_char",
             "kind_reply_char",
             "kind_signed_char",
+            "user_char",
             "color",
             "colors",
             "reply_indent",
@@ -503,6 +508,7 @@ mod tests {
         full.list.kind_follow_char = Some('F');
         full.list.kind_reply_char = Some('R');
         full.list.kind_signed_char = Some('S');
+        full.list.user_char = Some('@');
         full.list.color = Some(true);
         full.list
             .colors
@@ -538,6 +544,7 @@ mod tests {
         assert_eq!(round.list.kind_follow_char, Some('F'));
         assert_eq!(round.list.kind_reply_char, Some('R'));
         assert_eq!(round.list.kind_signed_char, Some('S'));
+        assert_eq!(round.list.user_char, Some('@'));
         assert_eq!(round.list.color, Some(true));
         assert_eq!(
             round.list.colors.get("user").map(String::as_str),

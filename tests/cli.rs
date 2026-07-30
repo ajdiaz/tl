@@ -984,6 +984,32 @@ fn list_bad_url_regex_fails() {
 }
 
 #[test]
+fn list_user_char_prefixes_user_column() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "hello"]);
+
+    // The default user column is prefixed with '@'.
+    let default = ok(&data, &config, &["list", "--fields", "user"]);
+    assert!(default.contains("@default"), "default:\n{default:?}");
+
+    // A custom --user-char replaces the default prefix.
+    let custom = ok(
+        &data,
+        &config,
+        &["list", "--fields", "user", "--user-char", "!"],
+    );
+    assert!(custom.contains("!default"), "custom:\n{custom:?}");
+    assert!(!custom.contains("@default"), "custom:\n{custom:?}");
+}
+
+#[test]
 fn list_reply_indent_nests_replies() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

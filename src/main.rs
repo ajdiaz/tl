@@ -158,6 +158,9 @@ struct ListArgs {
     /// Character used to render signed messages in the table.
     #[arg(long)]
     kind_signed_char: Option<char>,
+    /// Character prefixed to the user name/id in the user column.
+    #[arg(long)]
+    user_char: Option<char>,
     /// Color for the `id` column (`foreground,background,modifier`).
     #[arg(long)]
     color_id: Option<String>,
@@ -391,10 +394,11 @@ fn run() -> Result<ExitCode> {
     }
 }
 
-/// Resolve the characters used to render message kinds in the table.
+/// Resolve the characters used to render message kinds and the user column in
+/// the table.
 ///
-/// The `--kind-X-char` flags win over the `[list]` config values, which in
-/// turn win over the Unicode defaults.
+/// The `--kind-X-char` and `--user-char` flags win over the `[list]` config
+/// values, which in turn win over the Unicode defaults.
 ///
 /// # Arguments
 ///
@@ -410,6 +414,7 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
         args.kind_follow_char.or(config.list.kind_follow_char),
         args.kind_reply_char.or(config.list.kind_reply_char),
         args.kind_signed_char.or(config.list.kind_signed_char),
+        args.user_char.or(config.list.user_char),
     )
 }
 

@@ -124,6 +124,12 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: "✹"
 # kind_signed_char = "✹"
 
+# Character prefixed to the user name/id in the `tl list` table's user column.
+# The `--user-char` flag overrides this value.
+#
+# Default: "@"
+# user_char = "@"
+
 # Master switch for the colors used in the `tl list` table. When true, colors
 # are only emitted when stdout is a terminal. The `--no-color` and
 # `--force-color` flags always override this value.

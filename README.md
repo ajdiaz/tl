@@ -254,6 +254,7 @@ Options:
 | `--kind-follow-char <C>` | Character used to render follows in the table.        |
 | `--kind-reply-char <C>` | Character used to render replies in the table.        |
 | `--kind-signed-char <C>` | Character used to render signed messages in the table. |
+| `--user-char <C>`      | Character prefixed to the user name/id in the user column (default `@`). |
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
 | `--color-signed-char <SPEC>` | Color of the signed kind character.              |
 | `--color-message-url <SPEC>` | Color used to highlight URLs in the message column (default `bright_blue,underline`). |

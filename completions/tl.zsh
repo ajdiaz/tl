@@ -62,6 +62,7 @@ _tl() {
                         '--kind-follow-char[Character used to render follows in the table]:char:' \
                         '--kind-reply-char[Character used to render replies in the table]:char:' \
                         '--kind-signed-char[Character used to render signed messages in the table]:char:' \
+                        '--user-char[Character prefixed to the user name/id in the user column]:char:' \
                         '--reply-indent[Spaces to indent each reply nesting level]:N:' \
                         '--color-id[Color of the id column]:spec:' \
                         '--color-date[Color of the date column]:spec:' \

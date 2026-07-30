@@ -81,7 +81,8 @@ impl Post {
     }
 }
 
-/// The Unicode characters used to render each message kind in the table.
+/// The Unicode characters used to render each message kind in the table, plus
+/// the character prefixed to the user column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KindChars {
     /// Character for ordinary posts.
@@ -92,17 +93,20 @@ pub struct KindChars {
     pub reply: char,
     /// Character shown for a signed message.
     pub signed: char,
+    /// Character prefixed to the user name/id in the user column.
+    pub user: char,
 }
 
 impl Default for KindChars {
-    /// `✎` for posts, `✚` for follows, `⤷` for replies and `✹` for signed
-    /// messages.
+    /// `✎` for posts, `✚` for follows, `⤷` for replies, `✹` for signed
+    /// messages and `@` for the user column.
     fn default() -> Self {
         KindChars {
             post: '✎',
             follow: '✚',
             reply: '⤷',
             signed: '✹',
+            user: '@',
         }
     }
 }
@@ -116,6 +120,7 @@ impl KindChars {
     /// * `follow` — optional override for follows.
     /// * `reply` — optional override for replies.
     /// * `signed` — optional override for signed messages.
+    /// * `user` — optional override for the user column prefix.
     ///
     /// # Returns
     ///
@@ -125,6 +130,7 @@ impl KindChars {
         follow: Option<char>,
         reply: Option<char>,
         signed: Option<char>,
+        user: Option<char>,
     ) -> Self {
         let base = KindChars::default();
         KindChars {
@@ -132,6 +138,7 @@ impl KindChars {
             follow: follow.unwrap_or(base.follow),
             reply: reply.unwrap_or(base.reply),
             signed: signed.unwrap_or(base.signed),
+            user: user.unwrap_or(base.user),
         }
     }
 
@@ -239,7 +246,8 @@ impl Field {
     /// * `self` — the field to render.
     /// * `post` — the post to read the value from.
     /// * `date_format` — the `strftime` format used for [`Field::Date`].
-    /// * `kind_chars` — the characters used for [`Field::KindChar`].
+    /// * `kind_chars` — the characters used for [`Field::KindChar`] and the
+    ///   [`Field::User`] column prefix.
     ///
     /// # Returns
     ///
@@ -248,7 +256,7 @@ impl Field {
         match self {
             Field::Id => format!("{}.", post.id),
             Field::Date => format_date(&post.commit.date, date_format),
-            Field::User => post.source.clone(),
+            Field::User => format!("{}{}", kind_chars.user, post.source),
             Field::Kind => {
                 let base = post.commit.kind().to_string();
                 if post.commit.signed {
@@ -1177,7 +1185,7 @@ mod tests {
             &Field::defaults(),
             0,
         );
-        assert_eq!(row, "3.  2026-01-01 10:00:00  main  ✎  hello world");
+        assert_eq!(row, "3.  2026-01-01 10:00:00  @main  ✎  hello world");
     }
 
     #[test]
@@ -1248,7 +1256,7 @@ mod tests {
             ),
             "⤷"
         );
-        let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'), None);
+        let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'), None, None);
         assert_eq!(
             render_row(
                 &post_p,
@@ -1271,6 +1279,36 @@ mod tests {
             ),
             "R"
         );
+    }
+
+    #[test]
+    fn user_char_prefixes_user_column_customizable() {
+        let url = "https://example.com/a.git";
+        let mut p = post("01", "abc", url, "hello");
+        p.id = 1;
+
+        // Default user char prefixes the user column with '@'.
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &KindChars::default(),
+            &TableColors::default(),
+            &Field::parse("user").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "@main");
+
+        // A custom user char replaces the default prefix.
+        let custom = KindChars::from_options(None, None, None, None, Some('~'));
+        let row = render_row(
+            &p,
+            DEFAULT_DATE_FORMAT,
+            &custom,
+            &TableColors::default(),
+            &Field::parse("user").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "~main");
     }
 
     #[test]
@@ -1305,7 +1343,7 @@ mod tests {
         assert_eq!(row, "✹✎");
 
         // The signed char is configurable and still precedes the kind char.
-        let custom = KindChars::from_options(None, None, None, Some('S'));
+        let custom = KindChars::from_options(None, None, None, Some('S'), None);
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1350,12 +1388,12 @@ mod tests {
         );
 
         // The id column is width 2 ("1.", "2."), the user column is padded to
-        // the width of "main" (4), and the message column is last/unpadded.
-        assert_eq!(rows[0], "1.  main  hello world");
-        assert_eq!(rows[1], "2.  main  hi");
+        // the width of "@main" (5), and the message column is last/unpadded.
+        assert_eq!(rows[0], "1.  @main  hello world");
+        assert_eq!(rows[1], "2.  @main  hi");
         // Both user values start at the same column.
-        let c0 = rows[0].find("main").expect("main in row 0");
-        let c1 = rows[1].find("main").expect("main in row 1");
+        let c0 = rows[0].find("@main").expect("@main in row 0");
+        let c1 = rows[1].find("@main").expect("@main in row 1");
         assert_eq!(c0, c1);
     }
 
@@ -1384,13 +1422,13 @@ mod tests {
             &fields,
             2,
         );
-        assert_eq!(rows[0], "1.  main  original");
-        assert_eq!(rows[1], "2.  main    first reply");
-        assert_eq!(rows[2], "3.  main      nested reply");
+        assert_eq!(rows[0], "1.  @main  original");
+        assert_eq!(rows[1], "2.  @main    first reply");
+        assert_eq!(rows[2], "3.  @main      nested reply");
         // The user column is not shifted by the reply indent.
-        let c0 = rows[0].find("main").expect("main in row 0");
-        let c1 = rows[1].find("main").expect("main in row 1");
-        let c2 = rows[2].find("main").expect("main in row 2");
+        let c0 = rows[0].find("@main").expect("@main in row 0");
+        let c1 = rows[1].find("@main").expect("@main in row 1");
+        let c2 = rows[2].find("@main").expect("@main in row 2");
         assert_eq!(c0, c1);
         assert_eq!(c0, c2);
 
@@ -1403,8 +1441,8 @@ mod tests {
             &fields,
             4,
         );
-        assert_eq!(rows[1], "2.  main      first reply");
-        assert_eq!(rows[2], "3.  main          nested reply");
+        assert_eq!(rows[1], "2.  @main      first reply");
+        assert_eq!(rows[2], "3.  @main          nested reply");
     }
 
     #[test]

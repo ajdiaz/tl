@@ -129,6 +129,9 @@
 //!   `✚`, `⤷` and `✹` (signed); the `[list]` config values
 //!   `kind_post_char`, `kind_follow_char`, `kind_reply_char` and
 //!   `kind_signed_char` are used when the flags are absent.
+//! * `--user-char <C>` — the character prefixed to the user name/id in the
+//!   `user` column (default `@`). The `[list] user_char` config value is used
+//!   when the flag is absent.
 //!
 //! Signed posts are flagged in the table: the kind name becomes `post+signed`,
 //! `follow+signed` or `reply+signed`, and the `kind_char` column shows the

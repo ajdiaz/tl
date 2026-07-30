@@ -34,6 +34,7 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l kind-post-char -r -d 'Ch
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-follow-char -r -d 'Character used to render follows in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-reply-char -r -d 'Character used to render replies in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-signed-char -r -d 'Character used to render signed messages in the table'
+complete -c tl -n '__fish_seen_subcommand_from list' -l user-char -r -d 'Character prefixed to the user name/id in the user column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l reply-indent -r -d 'Spaces to indent each reply nesting level'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-id -r -d 'Color of the id column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l color-date -r -d 'Color of the date column'
