@@ -102,8 +102,8 @@ push_url = "git@example.com:alice/timeline.git"
 # Single Unicode character used to render posts in the `tl list` table.
 # The `--kind-post-char` flag overrides this value.
 #
-# Default: "✎"
-# kind_post_char = "✎"
+# Default: "🗨"
+# kind_post_char = "🗨"
 
 # Single Unicode character used to render follows in the `tl list` table.
 # The `--kind-follow-char` flag overrides this value.
