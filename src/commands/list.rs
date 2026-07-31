@@ -294,8 +294,10 @@ impl Field {
 ///
 /// Holds an optional [`crate::color::ColorSpec`] for every selectable field,
 /// plus a global switch. When the switch is off (e.g. `--no-color`) cells are
-/// returned unpainted. URLs found in the message column can additionally be
-/// highlighted with their own color and matching regex.
+/// returned unpainted. URLs and user mentions found in the message column can
+/// additionally be highlighted with their own colors and matching regexes.
+/// Mentions that reference a known followed user id are rewritten to that
+/// user's alias.
 #[derive(Debug, Clone)]
 pub struct TableColors {
     enabled: bool,
@@ -307,13 +309,20 @@ pub struct TableColors {
     url: Option<crate::color::ColorSpec>,
     /// Regex used to find URLs inside the message column.
     url_regex: Option<regex::Regex>,
+    /// Color used to highlight user mentions inside the message column.
+    mention: Option<crate::color::ColorSpec>,
+    /// Regex used to find user mentions inside the message column.
+    mention_regex: Option<regex::Regex>,
+    /// User id → alias map used to rewrite mentions (from the active repo).
+    aliases: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for TableColors {
     /// A sensible default palette: ids, kinds, users and accounts are
     /// highlighted, everything else is plain. URLs in messages are underlined
     /// and bright blue by default; the default URL regex matches `http`,
-    /// `https` and `file` URLs. Colors are disabled until explicitly enabled
+    /// `https` and `file` URLs. Mentions in messages start with `@` by default
+    /// and are bright magenta. Colors are disabled until explicitly enabled
     /// (e.g. when stdout is a terminal or `--force-color`).
     fn default() -> Self {
         Self {
@@ -345,6 +354,9 @@ impl Default for TableColors {
             signed: crate::color::ColorSpec::parse("green,bold").ok(),
             url: crate::color::ColorSpec::parse("bright_blue,underline").ok(),
             url_regex: regex::Regex::new(r"(https?|file)://[^\s]*[^\s.,;!?()]").ok(),
+            mention: crate::color::ColorSpec::parse("bright_magenta").ok(),
+            mention_regex: regex::Regex::new(r"@\w+").ok(),
+            aliases: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -396,12 +408,80 @@ impl TableColors {
         self.url_regex = Some(re);
     }
 
-    /// Paint a message cell, highlighting any URLs with their dedicated color.
+    /// Override the color used to highlight user mentions inside the message
+    /// column.
     ///
-    /// When colors are disabled the text is returned unchanged. When no URL
-    /// color or regex is configured, the message is painted like any other
-    /// field. Otherwise each URL matched by the regex is painted with the URL
-    /// color and the surrounding text with the `message` field color.
+    /// # Arguments
+    ///
+    /// * `spec` — the color specification to use.
+    pub fn set_mention_color(&mut self, spec: crate::color::ColorSpec) {
+        self.mention = Some(spec);
+    }
+
+    /// Override the regex used to find user mentions inside the message column.
+    ///
+    /// # Arguments
+    ///
+    /// * `re` — the compiled regex to use.
+    pub fn set_mention_regex(&mut self, re: regex::Regex) {
+        self.mention_regex = Some(re);
+    }
+
+    /// Replace the alias map used to rewrite mentions.
+    ///
+    /// When a mention in the message references a user id present in this map
+    /// it is rewritten to the mapped alias. A mention whose id has no alias is
+    /// left intact.
+    ///
+    /// # Arguments
+    ///
+    /// * `aliases` — the id → alias map of the active repository.
+    pub fn set_aliases<I, K, V>(&mut self, aliases: I)
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<String>,
+        V: Into<String>,
+    {
+        self.aliases = aliases
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+    }
+
+    /// Resolve the user id carried by a mention back to a display alias.
+    ///
+    /// A mention is a match of the mention regex, normally an `@` (or the
+    /// configured user character) followed by a user id, e.g. `@c52f…`. The
+    /// leading prefix character is preserved and only the id is looked up in
+    /// the alias map. When no alias exists the mention is returned unchanged.
+    ///
+    /// # Arguments
+    ///
+    /// * `mention` — the raw mention text, including its prefix character.
+    ///
+    /// # Returns
+    ///
+    /// The alias-prefixed mention, or the original text when the id is unknown.
+    fn resolve_mention(&self, mention: &str) -> String {
+        let mut chars = mention.chars();
+        let Some(prefix) = chars.next() else {
+            return mention.to_string();
+        };
+        let id: String = chars.collect();
+        match self.aliases.get(&id) {
+            Some(alias) => format!("{prefix}{alias}"),
+            None => mention.to_string(),
+        }
+    }
+
+    /// Paint a message cell, highlighting URLs and user mentions.
+    ///
+    /// When colors are disabled the text is returned unchanged. When no
+    /// highlight color or regex is configured, the message is painted like any
+    /// other field. Otherwise each URL matched by the URL regex is painted
+    /// with the URL color, each mention matched by the mention regex is
+    /// rewritten to its alias (when known) and painted with the mention color,
+    /// and the surrounding text is painted with the `message` field color.
     ///
     /// # Arguments
     ///
@@ -414,17 +494,45 @@ impl TableColors {
         if !self.enabled {
             return text.to_string();
         }
-        let (Some(url_spec), Some(regex)) = (&self.url, &self.url_regex) else {
-            return self.paint(Field::Message, false, text);
-        };
-        let mut out = String::with_capacity(text.len());
-        let mut last = 0;
-        for m in regex.find_iter(text) {
-            out.push_str(&self.paint(Field::Message, false, &text[last..m.start()]));
-            out.push_str(&url_spec.paint(&text[m.start()..m.end()]));
-            last = m.end();
+        // Collect every highlight span (URLs and mentions) with the color to
+        // wrap it in and the text to emit (mentions may be rewritten to an
+        // alias). URLs are added first so that any overlapping mention is
+        // skipped below.
+        let mut spans: Vec<(usize, usize, String)> = Vec::new();
+        if let (Some(url_spec), Some(regex)) = (&self.url, &self.url_regex) {
+            for m in regex.find_iter(text) {
+                spans.push((
+                    m.start(),
+                    m.end(),
+                    url_spec.paint(&text[m.start()..m.end()]),
+                ));
+            }
         }
-        out.push_str(&self.paint(Field::Message, false, &text[last..]));
+        if let (Some(mention_spec), Some(regex)) = (&self.mention, &self.mention_regex) {
+            for m in regex.find_iter(text) {
+                let resolved = self.resolve_mention(&text[m.start()..m.end()]);
+                spans.push((m.start(), m.end(), mention_spec.paint(&resolved)));
+            }
+        }
+        if spans.is_empty() {
+            return self.paint(Field::Message, false, text);
+        }
+        spans.sort_by_key(|(start, ..)| *start);
+        let mut out = String::with_capacity(text.len());
+        let mut cursor = 0;
+        let mut last_end = 0;
+        for (start, end, painted) in spans {
+            if start < last_end {
+                // The span overlaps an earlier highlight (e.g. a mention that
+                // collides with a URL); keep the first one.
+                continue;
+            }
+            out.push_str(&self.paint(Field::Message, false, &text[cursor..start]));
+            out.push_str(&painted);
+            cursor = end;
+            last_end = end;
+        }
+        out.push_str(&self.paint(Field::Message, false, &text[cursor..]));
         out
     }
 
@@ -1539,6 +1647,44 @@ mod tests {
             painted,
             "ping \x1b[38;5;2m@alice\x1b[0m at \x1b[38;5;2m@bob\x1b[0m"
         );
+    }
+
+    #[test]
+    fn table_colors_mentions_highlighted_by_default() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        let painted = colors.paint_message("hi @c52f5b08 and @nobody here");
+        // Unknown ids are left as-is but painted in the default mention color.
+        assert!(
+            painted.contains("\x1b[38;5;13m@c52f5b08\x1b[0m"),
+            "painted: {painted:?}"
+        );
+        assert!(
+            painted.contains("\x1b[38;5;13m@nobody\x1b[0m"),
+            "painted: {painted:?}"
+        );
+        assert!(painted.contains("and"), "painted: {painted:?}");
+    }
+
+    #[test]
+    fn table_colors_mentions_rewrite_known_aliases() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        colors.set_aliases([("c52f5b08e1f0".to_string(), "bob".to_string())]);
+        let painted = colors.paint_message("said @c52f5b08e1f0 hello");
+        // The known id is rewritten to its alias (keeping the '@' prefix) and
+        // painted with the mention color.
+        assert_eq!(painted, "said \x1b[38;5;13m@bob\x1b[0m hello");
+    }
+
+    #[test]
+    fn table_colors_mentions_custom_regex_and_color() {
+        let mut colors = TableColors::default();
+        colors.set_enabled(true);
+        colors.set_mention_color(crate::color::ColorSpec::parse("green").expect("parse"));
+        colors.set_mention_regex(regex::Regex::new(r"user_[0-9]+").expect("regex"));
+        let painted = colors.paint_message("ping user_42 done");
+        assert_eq!(painted, "ping \x1b[38;5;2muser_42\x1b[0m done");
     }
 
     #[test]

@@ -158,6 +158,16 @@
 //!   `https://` and `file://` URLs without trailing punctuation). The
 //!   `[list] regex_message_url` config value is used when the flag is absent.
 //!   A malformed regex is reported before any post is listed.
+//! * `--color-mention <SPEC>` — the color used to highlight user mentions
+//!   inside the message column (default `bright_magenta`). The `[list]
+//!   color_mention` config value is used when the flag is absent.
+//! * `--regex-mention <REGEX>` — the regular expression used to match user
+//!   mentions inside the message column; every match is painted with the
+//!   mention color and, when it references a followed user whose sha3 id has
+//!   an alias in the active repository, rewritten to that alias (default
+//!   `@\w+`, i.e. a word starting with the user character). The `[list]
+//!   regex_mention` config value is used when the flag is absent. A
+//!   malformed regex is reported before any post is listed.
 //!
 //! Colors are emitted only when stdout is a terminal, unless overridden with
 //! the global `--force-color` (always emit) or `--no-color` (never emit)

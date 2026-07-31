@@ -78,6 +78,8 @@ _tl() {
                         '--color-signed-char[Color of the signed kind character]:spec:' \
                         '--color-message-url[Color used to highlight URLs in the message column]:spec:' \
                         '--regex-message-url[Regex used to match URLs in the message column]:re:' \
+                        '--color-mention[Color used to highlight user mentions in the message column]:spec:' \
+                        '--regex-mention[Regex used to match user mentions in the message column]:re:' \
                         '--help[Print help information]'
                     ;;
                 post)

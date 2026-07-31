@@ -984,6 +984,65 @@ fn list_bad_url_regex_fails() {
 }
 
 #[test]
+fn list_mentions_highlight_and_resolve_aliases() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "hi @c52f5b08e1f0e64c"]);
+
+    // Default mention color wraps every matched mention. The id has no alias
+    // so the text is left intact, only the color is applied.
+    let forced = ok(
+        &data,
+        &config,
+        &["list", "--force-color", "--fields", "message"],
+    );
+    assert!(
+        forced.contains("\x1b[38;5;13m@c52f5b08e1f0e64c\x1b[0m"),
+        "forced:\n{forced:?}"
+    );
+
+    // A custom --color-mention replaces the default color.
+    let custom = ok(
+        &data,
+        &config,
+        &[
+            "list",
+            "--force-color",
+            "--fields",
+            "message",
+            "--color-mention",
+            "green",
+        ],
+    );
+    assert!(
+        custom.contains("\x1b[38;5;2m@c52f5b08e1f0e64c\x1b[0m"),
+        "custom:\n{custom:?}"
+    );
+}
+
+#[test]
+fn list_bad_mention_regex_fails() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "x"]);
+    let out = tl(&data, &config, &["list", "--regex-mention", "("]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid mention regex"));
+}
+
+#[test]
 fn list_user_char_prefixes_user_column() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

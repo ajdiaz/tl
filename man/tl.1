@@ -164,6 +164,18 @@ Regular expression used to match URLs inside the message column (default
 .BR "(https?|file)://[^\\s]*[^\\s.,;!?()]" ).
 Every match is painted with the URL color; a malformed regex is reported
 before any post is listed.
+.TP
+.BI "\-\-color\-mention " SPEC
+Color used to highlight user mentions in the message column (default
+.BR bright_magenta ).
+.TP
+.BI "\-\-regex\-mention " RE
+Regular expression used to match user mentions inside the message column
+(default
+.BR @\\w+ ).
+Every match is painted with the mention color and, when it references a
+followed user whose sha3 id has an alias in the active repository, rewritten
+to that alias; a malformed regex is reported before any post is listed.
 .PP
 Colors are emitted only when stdout is a terminal. The global
 .B \-\-force\-color

@@ -172,6 +172,25 @@ push_url = "git@example.com:alice/timeline.git"
 # file:// URLs without a trailing punctuation mark).
 # regex_message_url = "(https?|file)://[^\s]*[^\s.,;!?()]"
 
+# Color used to highlight user mentions in the `tl list` table's message
+# column. The value is a `foreground,background,modifier` specification like
+# the per-field colors above. A mention matching the `regex_mention` regex is
+# rewritten to the followed user's alias (when known) and painted with this
+# color. The `--color-mention` flag overrides this value.
+#
+# Default: "bright_magenta".
+# color_mention = "bright_magenta"
+
+# Regular expression used to find user mentions inside the message column of
+# the `tl list` table. A mention is normally the configured user character
+# (default "@") followed by a user id, e.g. "@c52f…". Every match is painted
+# with the `color_mention` color and, when it references a followed user with
+# an alias, rewritten to that alias. The `--regex-mention` flag overrides this
+# value.
+#
+# Default: "@\w+" (matches a word starting with "@").
+# regex_mention = "@\w+"
+
 # ----------------------------------------------------------------------------
 # [sign] — options for signing posts
 # ----------------------------------------------------------------------------

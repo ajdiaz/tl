@@ -259,6 +259,8 @@ Options:
 | `--color-signed-char <SPEC>` | Color of the signed kind character.              |
 | `--color-message-url <SPEC>` | Color used to highlight URLs in the message column (default `bright_blue,underline`). |
 | `--regex-message-url <RE>` | Regex used to match URLs in the message column (default `(https?\|file)://[^\s]*[^\s.,;!?()]`). |
+| `--color-mention <SPEC>` | Color used to highlight user mentions in the message column (default `bright_magenta`). |
+| `--regex-mention <RE>` | Regex used to match user mentions in the message column (default `@\w+`); matches are rewritten to the followed user's alias when known. |
 | `--reply-indent <N>`     | Spaces to indent each reply nesting level (default 2).   |
 
 Table colors are only emitted when stdout is a terminal. Override with

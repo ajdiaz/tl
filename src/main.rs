@@ -203,6 +203,12 @@ struct ListArgs {
     /// Regex used to match URLs inside the message column.
     #[arg(long)]
     regex_message_url: Option<String>,
+    /// Color used to highlight user mentions in the message column.
+    #[arg(long)]
+    color_mention: Option<String>,
+    /// Regex used to match user mentions inside the message column.
+    #[arg(long)]
+    regex_mention: Option<String>,
     /// Number of spaces to indent each reply nesting level.
     #[arg(long)]
     reply_indent: Option<usize>,
@@ -332,7 +338,12 @@ fn run() -> Result<ExitCode> {
                         None => commands::list::Field::defaults(),
                     };
                     let kind_chars = resolve_kind_chars(&args, &config);
-                    let colors = resolve_table_colors(&args, &config, no_color, force_color)?;
+                    let aliases = config
+                        .repo(&repo)
+                        .map(|r| r.aliases.clone())
+                        .unwrap_or_default();
+                    let colors =
+                        resolve_table_colors(&args, &config, no_color, force_color, &aliases)?;
                     let reply_indent = args.reply_indent.or(config.list.reply_indent).unwrap_or(2);
                     for row in commands::list::render_table(
                         &posts,
@@ -430,6 +441,8 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
 /// * `config` — the configuration holding `[list]` overrides.
 /// * `no_color` — whether `--no-color` was given.
 /// * `force_color` — whether `--force-color` was given.
+/// * `aliases` — the active repository's id → alias map, used to rewrite
+///   user mentions.
 ///
 /// # Returns
 ///
@@ -439,6 +452,7 @@ fn resolve_table_colors(
     config: &Config,
     no_color: bool,
     force_color: bool,
+    aliases: &std::collections::BTreeMap<String, String>,
 ) -> Result<commands::list::TableColors> {
     let mut colors = commands::list::TableColors::default();
 
@@ -503,6 +517,26 @@ fn resolve_table_colors(
             .map_err(|e| anyhow::anyhow!("invalid URL regex `{pattern}`: {e}"))?;
         colors.set_url_regex(re);
     }
+
+    // Mention highlighting: color + regex fall back from CLI to config to the
+    // built-in default, and the active repository's aliases rewrite known ids.
+    let mention_spec = args
+        .color_mention
+        .as_deref()
+        .or(config.list.color_mention.as_deref());
+    if let Some(spec) = mention_spec {
+        colors.set_mention_color(tl::color::ColorSpec::parse(spec)?);
+    }
+    let mention_regex = args
+        .regex_mention
+        .as_deref()
+        .or(config.list.regex_mention.as_deref());
+    if let Some(pattern) = mention_regex {
+        let re = regex::Regex::new(pattern)
+            .map_err(|e| anyhow::anyhow!("invalid mention regex `{pattern}`: {e}"))?;
+        colors.set_mention_regex(re);
+    }
+    colors.set_aliases(aliases.iter().map(|(k, v)| (k.clone(), v.clone())));
 
     let enabled = if no_color {
         false
