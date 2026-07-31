@@ -212,14 +212,14 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 
 ```console
 $ tl list
-1.  2026-08-01 15:25:30  alice  🗨  hello world 🌍
+1.  2026-08-01 15:25:30  alice  💬  hello world 🌍
 2.  2026-08-01 15:20:00  bob    ⤷  nice one
 3.  2026-08-01 15:10:00  alice  ✚  follow https://example.com/bob/timeline.git
-4.  2026-08-01 15:10:00  alice  🗨  first post!
+4.  2026-08-01 15:10:00  alice  💬  first post!
 ```
 
 Every column is padded to the width of its widest value, so the fields line up
-vertically. The kind is shown as a single Unicode character: `🗨` for posts,
+vertically. The kind is shown as a single Unicode character: `💬` for posts,
 `✚` for follows and `⤷` for replies. Override them with
 `--kind-post-char`, `--kind-follow-char` and `--kind-reply-char` (or the
 matching `[list]` config values), or show the kind name with
@@ -227,7 +227,7 @@ matching `[list]` config values), or show the kind name with
 
 **Signed posts are flagged**: the kind column shows `✹` (configurable
 with `--kind-signed-char`, color with `--color-signed-char`) followed by the
-kind character, e.g. `✹🗨` for a signed post — so you never lose the kind.
+kind character, e.g. `✹💬` for a signed post — so you never lose the kind.
 The kind name becomes `post+signed`, `follow+signed` or `reply+signed`. Run
 `tl verify <ID>` to check a signature.
 

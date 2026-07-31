@@ -115,9 +115,9 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("bob"), "list was:\n{list}");
 
     // Each message carries a type, shown by default as a Unicode character:
-    // follows are ✚, posts are 🗨.
+    // follows are ✚, posts are 💬.
     assert!(list.contains("✚  follow"), "list was:\n{list}");
-    assert!(list.contains("🗨  hello world"), "list was:\n{list}");
+    assert!(list.contains("💬  hello world"), "list was:\n{list}");
 
     // Each post is prefixed with a sequential id usable to reference it later.
     assert!(list.contains("1. "), "list was:\n{list}");
@@ -855,7 +855,7 @@ fn list_fields_select_columns() {
     // The default table shows id, date, user, kind_char and message.
     let default = ok(&data, &config, &["list"]);
     assert!(default.contains("1."), "default:\n{default}");
-    assert!(default.contains("🗨  field post"), "default:\n{default}");
+    assert!(default.contains("💬  field post"), "default:\n{default}");
 
     // Custom fields restrict the printed columns; the kind name is available
     // via the `kind` field.
@@ -1306,11 +1306,11 @@ fn list_flags_signed_posts() {
     git(&timeline, &["update-ref", "HEAD", &signed_hash]);
 
     // Default list: the signed post shows the signed character followed by the
-    // kind character (`✹🗨`). The kind column is sized to 2 cells and the plain
+    // kind character (`✹💬`). The kind column is sized to 3 cells and the plain
     // post's kind char is padded on the left to line up.
     let list = ok(&data, &config, &["list"]);
-    assert!(list.contains("✹🗨  signed post"), "list:\n{list}");
-    assert!(list.contains(" 🗨  plain post"), "list:\n{list}");
+    assert!(list.contains("✹💬  signed post"), "list:\n{list}");
+    assert!(list.contains(" 💬  plain post"), "list:\n{list}");
 
     // Kind names append +signed.
     let names = ok(&data, &config, &["list", "--fields", "id,kind,message"]);
