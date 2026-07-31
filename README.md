@@ -96,6 +96,22 @@ posted: check this out
 Attachments are copied into `ATTACH/<post>/` inside your timeline, so the post
 carries its own content — a commit with the message and the files.
 
+If the message contains a mention of a user you follow (matched by the regex
+from `--regex-mention`, default `@\w+` — the same default as `tl list
+--regex-mention`) and the typed value matches one of the followed user's
+aliases, the mention is rewritten to the user's sha3 id in the commit subject,
+so the stored post always references the canonical id:
+
+```console
+$ tl follow https://example.com/bob/timeline.git --alias bob
+$ tl post "hi @bob"
+posted: hi @1267de09c2d2285216ba2ab9621b7bcbbe97924cff29d496ec6ec3e4271e8a9c
+```
+
+Unknown mentions (or mentions of users you do not follow) are left untouched.
+The regex can be customized via `--regex-mention` or the `[post] regex_mention`
+config value.
+
 ### 💬 Reply to a post
 
 Reply to any message shown by `tl list`, using its sequential id:

@@ -252,6 +252,11 @@ struct PostArgs {
     /// PQP key ID or user ID to sign with.
     #[arg(long)]
     signer: Option<String>,
+    /// Regex used to find user mentions in the message; matches referencing a
+    /// known alias are rewritten to the followed user's sha3 id before the
+    /// commit. Default: `@\w+` (the same as `tl list --regex-mention`).
+    #[arg(long)]
+    regex_mention: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -371,7 +376,25 @@ fn run() -> Result<ExitCode> {
             let signer = resolve_signer(args.sign, args.signer.as_deref(), &config)?;
             let signer: Option<&dyn tl::sign::Signer> =
                 signer.as_ref().map(|s| s as &dyn tl::sign::Signer);
-            commands::post::run(&git, &paths, &repo, &args.message, &args.attach, signer)?;
+            let mention_pattern = args
+                .regex_mention
+                .as_deref()
+                .or(config.post.regex_mention.as_deref())
+                .unwrap_or(commands::post::DEFAULT_MENTION_REGEX);
+            let mention_regex = regex::Regex::new(mention_pattern)
+                .map_err(|e| anyhow::anyhow!("invalid mention regex `{mention_pattern}`: {e}"))?;
+            let reverse_aliases: std::collections::BTreeMap<String, String> = config
+                .repo(&repo)
+                .map(|r| {
+                    r.aliases
+                        .iter()
+                        .map(|(id, alias)| (alias.clone(), id.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let message =
+                commands::post::resolve_mentions(&args.message, &mention_regex, &reverse_aliases);
+            commands::post::run(&git, &paths, &repo, &message, &args.attach, signer)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Reply(args) => {

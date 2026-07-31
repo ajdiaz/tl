@@ -55,7 +55,7 @@ _tl() {
         post)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--attach --sign --signer --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--attach --sign --signer --regex-mention --help" -- "${cur}") )
                     return 0
                     ;;
             esac

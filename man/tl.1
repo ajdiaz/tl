@@ -204,6 +204,20 @@ header.
 The PQP key ID or user ID to sign with. Overrides the
 .B [sign] key
 config value.
+.TP
+.BI "\-\-regex\-mention " RE
+Regular expression used to find user mentions in the post message (default
+.BR @\\w+ ,
+the same default as the
+.B "tl list \-\-regex\-mention"
+flag). Every match is reverse-looked-up against the active repository's alias
+map; a match that resolves to a known alias is rewritten to the followed
+user's sha3 id (preserving the leading character as a prefix when present)
+so the commit stores the canonical id. Unknown mentions are left untouched.
+The
+.B [post] regex_mention
+config value is used when the flag is absent. A malformed regex is reported
+before the post is committed.
 .SS reply
 Post a reply to a message shown by
 .BR "tl list" ,

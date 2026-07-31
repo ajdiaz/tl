@@ -5,15 +5,71 @@
 //! folder inside the timeline and committed in the same commit as the message,
 //! becoming the "content" of the post.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use regex::Regex;
 
 use crate::git::Git;
 use crate::paths::Paths;
 
 /// Folder (inside the timeline repository) that holds attached files.
 pub const ATTACH_DIR: &str = "ATTACH";
+
+/// Default regex used to find user mentions in a post message.
+///
+/// Matches a word that starts with `@`, e.g. `@c52f…`. This is the same
+/// default as the `tl list` `--regex-mention` flag.
+pub const DEFAULT_MENTION_REGEX: &str = r"@\w+";
+
+/// Replace user mentions in `text` with the referenced user's sha3 id.
+///
+/// A "mention" is a match of `regex` in the message. The match is treated as
+/// a user reference, optionally preceded by a single-character prefix (the
+/// "user character", normally `@`). The function reverse-looks-up the user
+/// reference in `reverse_aliases` (an `alias → id` map) and replaces the
+/// match with the id, preserving the prefix when one was present. Matches
+/// that do not reference a known alias are left untouched.
+///
+/// # Arguments
+///
+/// * `text` — the post message to transform.
+/// * `regex` — the compiled mention regex (e.g. `r"@\w+"`).
+/// * `reverse_aliases` — the active repository's `alias → id` map.
+///
+/// # Returns
+///
+/// The message with every known alias mention replaced by the corresponding
+/// sha3 id.
+pub fn resolve_mentions(
+    text: &str,
+    regex: &Regex,
+    reverse_aliases: &BTreeMap<String, String>,
+) -> String {
+    regex
+        .replace_all(text, |caps: &regex::Captures<'_>| -> String {
+            let m = caps.get(0).unwrap().as_str();
+            // No-prefix lookup: the match is the bare user reference.
+            if let Some(id) = reverse_aliases.get(m) {
+                return id.clone();
+            }
+            // Prefixed lookup: strip the first character as the "user
+            // character" and look up the remainder. Preserve the prefix on
+            // replacement so the mention format is kept.
+            let mut iter = m.chars();
+            if let Some(prefix) = iter.next() {
+                let rest: String = iter.collect();
+                if !rest.is_empty() {
+                    if let Some(id) = reverse_aliases.get(&rest) {
+                        return format!("{prefix}{id}");
+                    }
+                }
+            }
+            m.to_string()
+        })
+        .into_owned()
+}
 
 /// Publish a post on a repository's timeline.
 ///
@@ -242,5 +298,55 @@ mod tests {
         let missing = dir.path().join("nope.txt");
         let err = run(&git, &paths, "main", "hi", &[missing], None).unwrap_err();
         assert!(format!("{err:#}").contains("is not a file"));
+    }
+
+    fn aliases() -> BTreeMap<String, String> {
+        let mut m = BTreeMap::new();
+        m.insert("bob".to_string(), "c52f5b08e1f0".to_string());
+        m.insert("alice".to_string(), "abc12345e1f0".to_string());
+        m
+    }
+
+    #[test]
+    fn resolve_mentions_rewrites_prefixed_alias() {
+        let re = Regex::new(DEFAULT_MENTION_REGEX).expect("regex");
+        let map = aliases();
+        assert_eq!(resolve_mentions("hi @bob", &re, &map), "hi @c52f5b08e1f0");
+        assert_eq!(
+            resolve_mentions("@alice and @bob", &re, &map),
+            "@abc12345e1f0 and @c52f5b08e1f0"
+        );
+    }
+
+    #[test]
+    fn resolve_mentions_rewrites_bare_alias() {
+        // The default regex only matches `@<word>`, so a bare alias is left
+        // alone. A custom regex that matches bare words rewrites them without
+        // adding a prefix.
+        let custom = Regex::new(r"\b\w+\b").expect("regex");
+        assert_eq!(
+            resolve_mentions("hi bob", &custom, &aliases()),
+            "hi c52f5b08e1f0"
+        );
+    }
+
+    #[test]
+    fn resolve_mentions_leaves_unknown_mentions() {
+        let re = Regex::new(DEFAULT_MENTION_REGEX).expect("regex");
+        let map = aliases();
+        assert_eq!(resolve_mentions("hi @nobody", &re, &map), "hi @nobody");
+        assert_eq!(
+            resolve_mentions("no mention here", &re, &map),
+            "no mention here"
+        );
+    }
+
+    #[test]
+    fn resolve_mentions_does_not_match_partial_aliases() {
+        let re = Regex::new(DEFAULT_MENTION_REGEX).expect("regex");
+        let map = aliases();
+        // '@bo' is not a known alias and stripping the prefix leaves 'bo',
+        // which is also unknown. The mention is left untouched.
+        assert_eq!(resolve_mentions("hi @bo", &re, &map), "hi @bo");
     }
 }

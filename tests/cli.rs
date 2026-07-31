@@ -1203,6 +1203,71 @@ fn post_sign_requires_key() {
 }
 
 #[test]
+fn post_resolves_mentions_to_user_ids() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let timeline = default_timeline(&data);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    // Follow a user with an alias "bob".
+    let bob = make_remote_remote(dir.path(), "bob", "bob's first post");
+    let bob_id = tl::ids::user_id(&bob.to_string_lossy());
+    ok(
+        &data,
+        &config,
+        &["follow", &bob.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // A post with the alias mention gets the mention rewritten to the sha3 id
+    // in the commit subject.
+    ok(&data, &config, &["post", "hi @bob"]);
+    let subject = git(&timeline, &["log", "--format=%s", "-1"]);
+    assert!(
+        subject.contains(&format!("@{bob_id}")),
+        "alias not resolved: {subject:?}"
+    );
+    assert!(
+        !subject.contains("@bob "),
+        "alias still present: {subject:?}"
+    );
+
+    // An unknown mention is left untouched.
+    ok(&data, &config, &["post", "hello @nobody"]);
+    let subject2 = git(&timeline, &["log", "--format=%s", "-1"]);
+    assert!(
+        subject2.contains("hello @nobody"),
+        "unknown mention should be left alone: {subject2:?}"
+    );
+
+    // A custom --regex-mention overrides the default.
+    ok(
+        &data,
+        &config,
+        &["post", "ping @bob", "--regex-mention", r"@\w+"],
+    );
+    let subject3 = git(&timeline, &["log", "--format=%s", "-1"]);
+    assert!(
+        subject3.contains(&format!("@{bob_id}")),
+        "custom regex did not resolve: {subject3:?}"
+    );
+
+    // A malformed --regex-mention is reported before any commit.
+    let out = tl(&data, &config, &["post", "x", "--regex-mention", "("]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("invalid mention regex"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn list_flags_signed_posts() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

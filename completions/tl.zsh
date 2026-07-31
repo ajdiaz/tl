@@ -87,6 +87,7 @@ _tl() {
                         '--attach[File to attach to the post]:file:_files' \
                         '--sign[Sign the post with a PQP signature]' \
                         '--signer[PQP key ID or user ID to sign with]:key:' \
+                        '--regex-mention[Regex used to match user mentions in the message]:re:' \
                         '--help[Print help information]' \
                         '1:message:'
                     ;;

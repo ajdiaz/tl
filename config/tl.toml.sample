@@ -192,6 +192,23 @@ push_url = "git@example.com:alice/timeline.git"
 # regex_mention = "@\w+"
 
 # ----------------------------------------------------------------------------
+# [post] — options for the `tl post` command
+# ----------------------------------------------------------------------------
+# Options that control how the post message is transformed before the commit
+# is created.
+[post]
+
+# Regular expression used to find user mentions in the post message. Every
+# match is reverse-resolved against the active repository's alias map and
+# replaced with the referenced user's sha3 id before the commit is created.
+# Matches that do not reference a known alias are left untouched. The
+# `--regex-mention` flag on `tl post` overrides this value.
+#
+# Default: "@\w+" (matches a word starting with "@", the same as the
+# `tl list --regex-mention` default).
+# regex_mention = "@\w+"
+
+# ----------------------------------------------------------------------------
 # [sign] — options for signing posts
 # ----------------------------------------------------------------------------
 # Posts can be signed with the external `pqp` post-quantum tool (ML-DSA /

@@ -193,6 +193,14 @@
 //!   embedded in the commit as a `gpgsig` header.
 //! * `--signer <KEY>` — the PQP key ID or user ID to sign with (overrides the
 //!   `[sign] key` config value).
+//! * `--regex-mention <REGEX>` — the regular expression used to find user
+//!   mentions in the post message. Every match is reverse-looked-up against
+//!   the active repository's alias map; a match that resolves to a known alias
+//!   is rewritten to the followed user's sha3 id (preserving the leading
+//!   character as a prefix when present) so the commit stores the id, not the
+//!   alias. Default `@\w+` (the same as the `tl list --regex-mention`
+//!   default). The `[post] regex_mention` config value is used when the flag
+//!   is absent. A malformed regex is reported before the post is committed.
 //!
 //! ### `verify`
 //!

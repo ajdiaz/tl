@@ -115,6 +115,9 @@ pub struct Config {
     /// Options for the `list` command.
     #[serde(default)]
     pub list: List,
+    /// Options for the `post` command.
+    #[serde(default)]
+    pub post: Post,
     /// Options for signing posts.
     #[serde(default)]
     pub sign: Sign,
@@ -139,6 +142,20 @@ pub struct Sign {
     /// the user's default keyring is never touched.
     #[serde(default)]
     pub gpg_program: Option<String>,
+}
+
+/// Options that tune the `post` command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Post {
+    /// Regular expression used to find user mentions in the post message.
+    ///
+    /// Every match is reverse-resolved against the active repository's alias
+    /// map and replaced with the referenced user's sha3 id before the commit
+    /// is created. Matches that do not reference a known alias are left
+    /// untouched. The CLI `--regex-mention` flag on `tl post` overrides this
+    /// value.
+    #[serde(default)]
+    pub regex_mention: Option<String>,
 }
 
 /// Options that tune the `list` command.
@@ -465,6 +482,7 @@ mod tests {
         for section in [
             "[repo.",
             "[list]",
+            "[post]",
             "[repo.<name>.following]",
             "[repo.<name>.aliases]",
         ] {
@@ -494,6 +512,7 @@ mod tests {
             "color_mention",
             "regex_mention",
             "program",
+            "post",
             "key",
             "gpg_program",
             "[sign]",
@@ -532,6 +551,7 @@ mod tests {
         full.list.regex_message_url = Some(r"https?://[^\s]+".into());
         full.list.color_mention = Some("magenta".into());
         full.list.regex_mention = Some(r"@\w+".into());
+        full.post.regex_mention = Some(r"@\w+".into());
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         full.sign.gpg_program = Some("my-gpg".into());
@@ -574,6 +594,7 @@ mod tests {
         );
         assert_eq!(round.list.color_mention.as_deref(), Some("magenta"));
         assert_eq!(round.list.regex_mention.as_deref(), Some(r"@\w+"));
+        assert_eq!(round.post.regex_mention.as_deref(), Some(r"@\w+"));
         assert_eq!(round.sign_program(), "pqp");
         assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
         assert_eq!(round.gpg_program(), "my-gpg");
