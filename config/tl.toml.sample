@@ -10,10 +10,15 @@
 #
 # Sections:
 #   default_repo          name of the default repository (the first created)
+#   data_dir              parent directory for tl's data (defaults to XDG)
 #   [repo.<name>]         one table per user repository
 #   [repo.<name>.following]  users followed by that repository
 #   [repo.<name>.aliases]    display aliases used by that repository
+#   [create]              options for the `tl create` command
 #   [list]                options for the `tl list` command
+#   [post]                options for the `tl post` command
+#   [reply]               options for the `tl reply` command
+#   [sign]                options for signing posts
 #
 # Repositories and their following/aliases entries are maintained automatically
 # by `tl create` and `tl follow`, but you may edit them by hand as well.
@@ -27,6 +32,17 @@
 #
 # Default: none (you must create at least one repository first).
 # default_repo = "main"
+
+# ----------------------------------------------------------------------------
+# data_dir — directory where `tl` stores its data
+# ----------------------------------------------------------------------------
+# `data_dir` is the directory under which `tl` creates `repos/`, `keyring/`,
+# etc. It is equivalent to the value passed to the CLI `--data` flag and
+# overrides the XDG default (`$XDG_DATA_HOME/tl` or `~/.local/share/tl`). The
+# CLI `--data` flag always wins over this config value.
+#
+# Default: none (XDG default applies).
+# data_dir = "/path/to/tl-data"
 
 # ----------------------------------------------------------------------------
 # [repo.<name>] — a user repository
@@ -83,6 +99,23 @@ push_url = "git@example.com:alice/timeline.git"
 # "c52f5b08e1f0e64c38a0e6d7c9d1a5f8e0e8f4f5c0c9d8e7f6a5b4c3d2e1f0a9" = "bob"
 
 # ----------------------------------------------------------------------------
+# [create] — options for the `tl create` command
+# ----------------------------------------------------------------------------
+# Default values applied to `tl create` when the corresponding CLI flag is
+# absent. The CLI flags always win over these config values.
+[create]
+
+# Default pull URL for `tl create`. The CLI `--pull-url` flag overrides it.
+#
+# Default: none (`tl create` requires `--pull-url` or this value).
+# pull_url = "https://example.com/alice/timeline.git"
+
+# Default push URL for `tl create`. The CLI `--push-url` flag overrides it.
+#
+# Default: none (`tl create` requires `--push-url` or this value).
+# push_url = "git@example.com:alice/timeline.git"
+
+# ----------------------------------------------------------------------------
 # [list] — options for the `tl list` command
 # ----------------------------------------------------------------------------
 [list]
@@ -92,6 +125,35 @@ push_url = "git@example.com:alice/timeline.git"
 #
 # Default: "%Y-%m-%d %H:%M:%S" (i.e. YYYY-mm-dd HH:MM:ss).
 # date_format = "%Y-%m-%d %H:%M:%S"
+
+# Maximum number of posts to print. The `--limit` flag overrides this value.
+#
+# Default: no limit (all posts are printed).
+# limit = 20
+
+# Show only posts from the active repository (skip followed timelines). The
+# `--user-only` flag on the command line always enables this.
+#
+# Default: false.
+# user_only = false
+
+# Print newest posts first. The `--reverse` flag on the command line always
+# enables this.
+#
+# Default: false (oldest posts are printed first).
+# reverse = false
+
+# Output format: "table" (default) or "json". The `--format` flag overrides
+# this value.
+#
+# Default: "table".
+# format = "json"
+
+# Comma-separated fields for the table output. See `--fields` for the
+# available names. The `--fields` flag overrides this value.
+#
+# Default: the built-in default field set (id,date,user,kind_char,message).
+# fields = "id,date,user,kind,message"
 
 # Keep replies whose original post is not present in any followed or local
 # timeline. The `--show-orphans` flag on the command line always enables this.
@@ -156,6 +218,13 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: 2.
 # reply_indent = 2
 
+# Color used to render the signed kind character in the `tl list` table. The
+# value is a `foreground,background,modifier` specification like the
+# per-field colors above. The `--color-signed-char` flag overrides this value.
+#
+# Default: "green,bold".
+# color_signed_char = "green,bold"
+
 # Color used to highlight URLs found in the message column of the `tl list`
 # table. The value is a `foreground,background,modifier` specification like
 # the per-field colors above. The `--color-message-url` flag overrides this
@@ -207,6 +276,26 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: "@\w+" (matches a word starting with "@", the same as the
 # `tl list --regex-mention` default).
 # regex_mention = "@\w+"
+
+# Sign every post by default. The CLI `--sign` flag on `tl post` always
+# enables signing regardless of this value. When signing is enabled the
+# signer is resolved from `--signer` or `[sign] key`.
+#
+# Default: false.
+# sign = true
+
+# ----------------------------------------------------------------------------
+# [reply] — options for the `tl reply` command
+# ----------------------------------------------------------------------------
+# Options that tune how replies are committed.
+[reply]
+
+# Sign every reply by default. The CLI `--sign` flag on `tl reply` always
+# enables signing regardless of this value. When signing is enabled the
+# signer is resolved from `--signer` or `[sign] key`.
+#
+# Default: false.
+# sign = true
 
 # ----------------------------------------------------------------------------
 # [sign] — options for signing posts

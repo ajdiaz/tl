@@ -61,6 +61,28 @@ impl Paths {
         })
     }
 
+    /// Compute the configuration file path for a given CLI `--config` override.
+    ///
+    /// Used to load the configuration before resolving the data directory
+    /// (which itself can be configured via the `[data_dir]` key).
+    ///
+    /// # Arguments
+    ///
+    /// * `config_override` — the value of `--config`, if any.
+    ///
+    /// # Returns
+    ///
+    /// The path the configuration file lives at (it may not exist yet).
+    pub fn config_file_path(config_override: Option<&Path>) -> PathBuf {
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+        config_override.map(Path::to_path_buf).unwrap_or_else(|| {
+            dirs::config_dir()
+                .unwrap_or_else(|| home.join(".config"))
+                .join("tl")
+                .join("tl.toml")
+        })
+    }
+
     /// The directory holding a named repository's timeline.
     ///
     /// # Arguments

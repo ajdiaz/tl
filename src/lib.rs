@@ -282,6 +282,19 @@
 //! shipped at `config/tl.toml.sample` in the repository. The `[sign]` section
 //! configures the `pqp`/`gpg` program paths and the default signing key.
 //!
+//! Every command-line option is also available as a config-file key, with the
+//! precedence **CLI flag > config file > built-in default**. Sections:
+//!
+//! * top-level `default_repo` and `data_dir`
+//! * `[create]`: `pull_url`, `push_url`
+//! * `[list]`: `limit`, `user_only`, `reverse`, `format`, `fields`,
+//!   `date_format`, `show_orphans`, kind chars, `user_char`, per-field `colors`,
+//!   `color`, `color_signed_char`, `reply_indent`, `color_message_url`,
+//!   `regex_message_url`, `color_mention`, `regex_mention`
+//! * `[post]`: `sign`, `regex_mention`
+//! * `[reply]`: `sign`
+//! * `[sign]`: `program`, `key`, `gpg_program`
+//!
 //! ## Storage layout
 //!
 //! ```text

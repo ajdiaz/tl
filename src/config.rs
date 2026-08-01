@@ -109,15 +109,29 @@ pub struct Config {
     /// Name of the default repository (the first one created).
     #[serde(default)]
     pub default_repo: String,
+    /// Directory where `tl` stores its data (repositories, keyring, …).
+    ///
+    /// This is the full data root, equivalent to the value passed to the CLI
+    /// `--data` flag. The CLI `--data` flag overrides this value. When
+    /// neither is set, the XDG data directory (`$XDG_DATA_HOME/tl` or
+    /// `~/.local/share/tl`) is used.
+    #[serde(default)]
+    pub data_dir: Option<String>,
     /// All user repositories, keyed by name.
     #[serde(default)]
     pub repos: BTreeMap<String, Repo>,
+    /// Options for the `create` command.
+    #[serde(default)]
+    pub create: Create,
     /// Options for the `list` command.
     #[serde(default)]
     pub list: List,
     /// Options for the `post` command.
     #[serde(default)]
     pub post: Post,
+    /// Options for the `reply` command.
+    #[serde(default)]
+    pub reply: Reply,
     /// Options for signing posts.
     #[serde(default)]
     pub sign: Sign,
@@ -144,9 +158,32 @@ pub struct Sign {
     pub gpg_program: Option<String>,
 }
 
+/// Options that tune the `create` command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Create {
+    /// Default pull URL applied to `tl create` when `--pull-url` is absent.
+    ///
+    /// The CLI `--pull-url` flag overrides this value. If neither the flag
+    /// nor this config value is set, `tl create` errors out.
+    #[serde(default)]
+    pub pull_url: Option<String>,
+    /// Default push URL applied to `tl create` when `--push-url` is absent.
+    ///
+    /// The CLI `--push-url` flag overrides this value. If neither the flag
+    /// nor this config value is set, `tl create` errors out.
+    #[serde(default)]
+    pub push_url: Option<String>,
+}
+
 /// Options that tune the `post` command.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Post {
+    /// Whether to sign every post by default.
+    ///
+    /// The CLI `--sign` flag overrides this value. When signing is enabled the
+    /// signer is resolved from `--signer` or the `[sign] key` config value.
+    #[serde(default)]
+    pub sign: Option<bool>,
     /// Regular expression used to find user mentions in the post message.
     ///
     /// Every match is reverse-resolved against the active repository's alias
@@ -158,6 +195,17 @@ pub struct Post {
     pub regex_mention: Option<String>,
 }
 
+/// Options that tune the `reply` command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Reply {
+    /// Whether to sign every reply by default.
+    ///
+    /// The CLI `--sign` flag overrides this value. When signing is enabled the
+    /// signer is resolved from `--signer` or the `[sign] key` config value.
+    #[serde(default)]
+    pub sign: Option<bool>,
+}
+
 /// Options that tune the `list` command.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct List {
@@ -165,6 +213,34 @@ pub struct List {
     ///
     /// The CLI `--date-format` flag always overrides this value.
     pub date_format: Option<String>,
+    /// Maximum number of posts to print.
+    ///
+    /// The CLI `--limit` flag overrides this value.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Show only posts from the active repository (skip followed timelines).
+    ///
+    /// The CLI `--user-only` flag, when given, enables this regardless of
+    /// the config value.
+    #[serde(default)]
+    pub user_only: Option<bool>,
+    /// Print newest posts first.
+    ///
+    /// The CLI `--reverse` flag, when given, enables this regardless of the
+    /// config value.
+    #[serde(default)]
+    pub reverse: Option<bool>,
+    /// Output format: `"table"` (default) or `"json"`.
+    ///
+    /// The CLI `--format` flag overrides this value. An unknown value is
+    /// reported before the list is rendered.
+    #[serde(default)]
+    pub format: Option<String>,
+    /// Comma-separated fields for the table output (see `--fields`).
+    ///
+    /// The CLI `--fields` flag overrides this value.
+    #[serde(default)]
+    pub fields: Option<String>,
     /// Keep replies whose original post is not present in any timeline.
     ///
     /// The CLI `--show-orphans` flag, when given, enables this regardless of
@@ -207,6 +283,12 @@ pub struct List {
     /// The CLI `--reply-indent` flag overrides this value.
     #[serde(default)]
     pub reply_indent: Option<usize>,
+    /// Color used to render the signed kind character in the table.
+    ///
+    /// The CLI `--color-signed-char` flag overrides this value. The other
+    /// per-field colors live in the `colors` map.
+    #[serde(default)]
+    pub color_signed_char: Option<String>,
     /// Color used to highlight URLs found in the message column of the table.
     ///
     /// The CLI `--color-message-url` flag overrides this value.
@@ -379,6 +461,15 @@ impl Config {
     pub fn gpg_program(&self) -> &str {
         self.sign.gpg_program.as_deref().unwrap_or("gpg")
     }
+
+    /// The configured parent directory under which `tl` stores its data.
+    ///
+    /// # Returns
+    ///
+    /// `Some(path)` when set in the config file, `None` otherwise.
+    pub fn data_dir(&self) -> Option<&str> {
+        self.data_dir.as_deref()
+    }
 }
 
 #[cfg(test)]
@@ -481,8 +572,10 @@ mod tests {
         // Every top-level table documented in the sample.
         for section in [
             "[repo.",
+            "[create]",
             "[list]",
             "[post]",
+            "[reply]",
             "[repo.<name>.following]",
             "[repo.<name>.aliases]",
         ] {
@@ -495,9 +588,15 @@ mod tests {
         // Every parameter documented in the sample.
         for key in [
             "default_repo",
+            "data_dir",
             "pull_url",
             "push_url",
             "date_format",
+            "limit",
+            "user_only",
+            "reverse",
+            "format",
+            "fields",
             "show_orphans",
             "kind_post_char",
             "kind_follow_char",
@@ -507,12 +606,16 @@ mod tests {
             "color",
             "colors",
             "reply_indent",
+            "color_signed_char",
             "color_message_url",
             "regex_message_url",
             "color_mention",
             "regex_mention",
-            "program",
             "post",
+            "sign",
+            "create",
+            "reply",
+            "program",
             "key",
             "gpg_program",
             "[sign]",
@@ -535,7 +638,13 @@ mod tests {
         let repo = full.repo_mut("main").expect("repo");
         repo.add_following("abc", "https://example.com/bob.git");
         repo.set_alias("abc", "bob");
+        full.data_dir = Some("/tmp/tl-data".into());
         full.list.date_format = Some("%Y/%m/%d".into());
+        full.list.limit = Some(10);
+        full.list.user_only = Some(true);
+        full.list.reverse = Some(true);
+        full.list.format = Some("json".into());
+        full.list.fields = Some("id,message".into());
         full.list.show_orphans = Some(true);
         full.list.kind_post_char = Some('P');
         full.list.kind_follow_char = Some('F');
@@ -547,11 +656,16 @@ mod tests {
             .colors
             .insert("user".to_string(), "cyan".to_string());
         full.list.reply_indent = Some(4);
+        full.list.color_signed_char = Some("green,bold".into());
         full.list.color_message_url = Some("underline".into());
         full.list.regex_message_url = Some(r"https?://[^\s]+".into());
         full.list.color_mention = Some("magenta".into());
         full.list.regex_mention = Some(r"@\w+".into());
+        full.create.pull_url = Some("https://create-default.git".into());
+        full.create.push_url = Some("git@create-default.git".into());
+        full.post.sign = Some(true);
         full.post.regex_mention = Some(r"@\w+".into());
+        full.reply.sign = Some(true);
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         full.sign.gpg_program = Some("my-gpg".into());
@@ -575,6 +689,12 @@ mod tests {
             Some("bob")
         );
         assert_eq!(round.date_format(), Some("%Y/%m/%d"));
+        assert_eq!(round.data_dir(), Some("/tmp/tl-data"));
+        assert_eq!(round.list.limit, Some(10));
+        assert_eq!(round.list.user_only, Some(true));
+        assert_eq!(round.list.reverse, Some(true));
+        assert_eq!(round.list.format.as_deref(), Some("json"));
+        assert_eq!(round.list.fields.as_deref(), Some("id,message"));
         assert_eq!(round.list.show_orphans, Some(true));
         assert_eq!(round.list.kind_post_char, Some('P'));
         assert_eq!(round.list.kind_follow_char, Some('F'));
@@ -587,6 +707,7 @@ mod tests {
             Some("cyan")
         );
         assert_eq!(round.list.reply_indent, Some(4));
+        assert_eq!(round.list.color_signed_char.as_deref(), Some("green,bold"));
         assert_eq!(round.list.color_message_url.as_deref(), Some("underline"));
         assert_eq!(
             round.list.regex_message_url.as_deref(),
@@ -594,7 +715,17 @@ mod tests {
         );
         assert_eq!(round.list.color_mention.as_deref(), Some("magenta"));
         assert_eq!(round.list.regex_mention.as_deref(), Some(r"@\w+"));
+        assert_eq!(
+            round.create.pull_url.as_deref(),
+            Some("https://create-default.git")
+        );
+        assert_eq!(
+            round.create.push_url.as_deref(),
+            Some("git@create-default.git")
+        );
+        assert_eq!(round.post.sign, Some(true));
         assert_eq!(round.post.regex_mention.as_deref(), Some(r"@\w+"));
+        assert_eq!(round.reply.sign, Some(true));
         assert_eq!(round.sign_program(), "pqp");
         assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
         assert_eq!(round.gpg_program(), "my-gpg");

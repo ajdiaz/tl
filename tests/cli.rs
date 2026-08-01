@@ -1436,3 +1436,237 @@ fn verify_imports_author_key_from_followed_timeline() {
         "the tl-owned keyring must be created"
     );
 }
+
+#[test]
+fn list_config_defaults_apply_when_flag_absent() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let timeline = default_timeline(&data);
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        "[list]\n\
+         limit = 2\n\
+         reverse = true\n\
+         format = \"json\"\n",
+    )
+    .expect("write config");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    // Create three commits with strictly different dates so the sort is
+    // unambiguous (reverse/limit otherwise collapse to the same order).
+    git(
+        &timeline,
+        &[
+            "commit",
+            "--allow-empty",
+            "--date=2026-01-01T10:00:00+00:00",
+            "-m",
+            "alpha",
+        ],
+    );
+    git(
+        &timeline,
+        &[
+            "commit",
+            "--allow-empty",
+            "--date=2026-01-02T10:00:00+00:00",
+            "-m",
+            "beta",
+        ],
+    );
+    git(
+        &timeline,
+        &[
+            "commit",
+            "--allow-empty",
+            "--date=2026-01-03T10:00:00+00:00",
+            "-m",
+            "gamma",
+        ],
+    );
+
+    // Config limit=2 + reverse=true + format=json: the 2 newest (gamma, beta)
+    // in newest-first order.
+    let json = ok(&data, &config, &["list"]);
+    let value: serde_json::Value = serde_json::from_str(json.trim()).expect("valid json");
+    let arr = value.as_array().expect("array");
+    assert_eq!(arr.len(), 2, "limit config not applied:\n{json}");
+    let messages: Vec<String> = arr
+        .iter()
+        .map(|v| v["message"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        vec!["gamma".to_string(), "beta".to_string()],
+        "reverse config not applied:\n{json}"
+    );
+
+    // CLI overrides config: --limit 1 wins over the configured limit=2.
+    let cli_limit = ok(&data, &config, &["list", "--limit", "1"]);
+    let value: serde_json::Value = serde_json::from_str(cli_limit.trim()).expect("json");
+    assert_eq!(
+        value.as_array().unwrap().len(),
+        1,
+        "cli --limit override:\n{cli_limit}"
+    );
+
+    // CLI --format table overrides config format=json.
+    let table = ok(&data, &config, &["list", "--format", "table"]);
+    assert!(
+        table.lines().count() >= 2,
+        "--format table override failed:\n{table}"
+    );
+}
+
+#[test]
+fn create_uses_config_defaults_for_urls_and_repo() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        "default_repo = \"alice\"\n\n\
+         [create]\n\
+         pull_url = \"https://alice.example.com/t.git\"\n\
+         push_url = \"git@alice.example.com:t.git\"\n",
+    )
+    .expect("write config");
+
+    // No CLI flags at all: default_repo, [create] pull_url/push_url apply.
+    ok(&data, &config, &["create"]);
+    let info = ok(&data, &config, &["info", "--repo", "alice"]);
+    assert!(
+        info.contains("https://alice.example.com/t.git"),
+        "info was:\n{info}"
+    );
+    assert!(
+        info.contains("git@alice.example.com:t.git"),
+        "info was:\n{info}"
+    );
+
+    // CLI overrides still win.
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--repo",
+            "work",
+            "--pull-url",
+            "https://work.example.com/t.git",
+            "--push-url",
+            "git@work.example.com:t.git",
+        ],
+    );
+    let work = ok(&data, &config, &["info", "--repo", "work"]);
+    assert!(work.contains("work.example.com"), "info was:\n{work}");
+}
+
+#[test]
+fn post_and_reply_sign_from_config() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let fake_bin = dir.path().join("pqp");
+    std::fs::write(
+        &fake_bin,
+        "#!/bin/sh\n\
+         out=\"\"; input=\"\"\n\
+         case \"$1\" in\n\
+           sign) shift\n\
+             while [ $# -gt 0 ]; do\n\
+               case \"$1\" in -u) shift 2;; -o) out=\"$2\"; shift 2;; --no-passphrase|--allow-expired) shift;; *) input=\"$1\"; shift;; esac\n\
+             done\n\
+             cp \"$input\" \"$out\"; echo \"Signed: ok\";;\n\
+           verify) echo \"Verified: ok\"; exit 0;;\n\
+         esac\n",
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "[post]\nsign = true\n[reply]\nsign = true\n\
+             [sign]\nprogram = \"{}\"\nkey = \"fake-key\"\n",
+            fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    // The post is signed via config ([post] sign) without a CLI --sign.
+    let out = ok(&data, &config, &["post", "configured sign"]);
+    assert!(out.contains("posted (signed)"), "post was:\n{out}");
+    let timeline = default_timeline(&data);
+    let raw = git(&timeline, &["cat-file", "commit", "HEAD"]);
+    assert!(raw.contains("gpgsig"), "commit:\n{raw}");
+
+    // The reply is also signed via config ([reply] sign).
+    let out = ok(&data, &config, &["reply", "1", "configured reply sign"]);
+    assert!(out.contains("replied (signed)"), "reply was:\n{out}");
+    let raw = git(&timeline, &["cat-file", "commit", "HEAD"]);
+    assert!(raw.contains("gpgsig"), "reply commit:\n{raw}");
+}
+
+#[test]
+fn data_dir_in_config_overrides_xdg() {
+    // When --data is absent the config's `data_dir` must be used instead of the
+    // XDG default. We set XDG_DATA_HOME to a sentinel path that must NOT be used.
+    let dir = TempDir::new().expect("tempdir");
+    let xdg = dir.path().join("xdg-should-not-be-used");
+    let custom_data = dir.path().join("custom-tl");
+    let config = dir.path().join("config").join("tl.toml");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!("data_dir = \"{}\"\n", custom_data.display()),
+    )
+    .expect("write config");
+
+    // Run without --data, with XDG_DATA_HOME pointing elsewhere.
+    let out = std::process::Command::new(BIN)
+        .arg("--config")
+        .arg(&config)
+        .env("XDG_DATA_HOME", &xdg)
+        .args(["create", "--pull-url", "p", "--push-url", "u"])
+        .output()
+        .expect("failed to spawn tl");
+    assert!(
+        out.status.success(),
+        "create failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    assert!(
+        custom_data
+            .join("repos")
+            .join("default")
+            .join("timeline")
+            .is_dir(),
+        "the data_dir config should place repos under `<data_dir>/repos`"
+    );
+    assert!(
+        !xdg.join("tl").join("repos").exists(),
+        "XDG path was used instead of config data_dir"
+    );
+}

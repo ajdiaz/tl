@@ -279,21 +279,50 @@ fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     let no_color = cli.no_color;
     let force_color = cli.force_color;
-    let paths = Paths::resolve(cli.data.as_deref(), cli.config.as_deref())?;
-    let mut config = Config::load(&paths.config_file)?;
+    // Resolve the config file path first (it is independent of the data
+    // directory), then load the config so the configured `data_dir` can
+    // influence the data root that comes next.
+    let config_file = Paths::config_file_path(cli.config.as_deref());
+    let mut config = Config::load(&config_file)?;
+    let data_override = cli
+        .data
+        .as_deref()
+        .or(config.data_dir.as_deref().map(std::path::Path::new));
+    let paths = Paths::resolve(data_override, Some(&config_file))?;
 
     let git = SystemGit;
 
     match cli.command {
         Command::Create(args) => {
-            let repo = cli.repo.as_deref().unwrap_or(DEFAULT_REPO);
+            // CLI --repo / config default_repo / hard-coded fallback.
+            let repo = cli
+                .repo
+                .as_deref()
+                .or(config.default_repo())
+                .unwrap_or(DEFAULT_REPO)
+                .to_string();
+            // CLI flag wins, then the [create] config value, then an error.
             let pull_url = args
                 .pull_url
-                .ok_or_else(|| anyhow::anyhow!("--pull-url is required"))?;
+                .as_deref()
+                .or(config.create.pull_url.as_deref())
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "--pull-url is required (or set `[create] pull_url` in the config)"
+                    )
+                })?
+                .to_string();
             let push_url = args
                 .push_url
-                .ok_or_else(|| anyhow::anyhow!("--push-url is required"))?;
-            commands::create::run(&git, &paths, &mut config, repo, &pull_url, &push_url)?;
+                .as_deref()
+                .or(config.create.push_url.as_deref())
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "--push-url is required (or set `[create] push_url` in the config)"
+                    )
+                })?
+                .to_string();
+            commands::create::run(&git, &paths, &mut config, &repo, &pull_url, &push_url)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Follow(args) => {
@@ -326,22 +355,29 @@ fn run() -> Result<ExitCode> {
         }
         Command::List(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            // CLI > config > default (false) for every bool flag.
             let show_orphans = args.show_orphans || config.list.show_orphans.unwrap_or(false);
+            let user_only = args.user_only || config.list.user_only.unwrap_or(false);
+            let reverse = args.reverse || config.list.reverse.unwrap_or(false);
+            // CLI > config > default for option values.
+            let limit = args.limit.or(config.list.limit);
+            let reply_indent = args.reply_indent.or(config.list.reply_indent).unwrap_or(2);
+            let format = resolve_list_format(args.format, config.list.format.as_deref())?;
+            let fields = match args.fields.as_deref().or(config.list.fields.as_deref()) {
+                Some(spec) => commands::list::Field::parse(spec)?,
+                None => commands::list::Field::defaults(),
+            };
             let options = commands::list::ListOptions {
-                limit: args.limit,
-                user_only: args.user_only,
-                reverse: args.reverse,
+                limit,
+                user_only,
+                reverse,
                 show_orphans,
             };
             let posts = commands::list::run(&git, &paths, &config, &repo, options)?;
             let date_format =
                 commands::list::resolve_date_format(args.date_format.as_deref(), &config);
-            match args.format.unwrap_or(ListFormat::Table) {
+            match format {
                 ListFormat::Table => {
-                    let fields = match args.fields.as_deref() {
-                        Some(spec) => commands::list::Field::parse(spec)?,
-                        None => commands::list::Field::defaults(),
-                    };
                     let kind_chars = resolve_kind_chars(&args, &config);
                     let aliases = config
                         .repo(&repo)
@@ -349,7 +385,6 @@ fn run() -> Result<ExitCode> {
                         .unwrap_or_default();
                     let colors =
                         resolve_table_colors(&args, &config, no_color, force_color, &aliases)?;
-                    let reply_indent = args.reply_indent.or(config.list.reply_indent).unwrap_or(2);
                     for row in commands::list::render_table(
                         &posts,
                         &date_format,
@@ -373,7 +408,9 @@ fn run() -> Result<ExitCode> {
         }
         Command::Post(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            let signer = resolve_signer(args.sign, args.signer.as_deref(), &config)?;
+            // CLI --sign wins, then [post] sign, then false.
+            let sign = args.sign || config.post.sign.unwrap_or(false);
+            let signer = resolve_signer(sign, args.signer.as_deref(), &config)?;
             let signer: Option<&dyn tl::sign::Signer> =
                 signer.as_ref().map(|s| s as &dyn tl::sign::Signer);
             let mention_pattern = args
@@ -399,7 +436,9 @@ fn run() -> Result<ExitCode> {
         }
         Command::Reply(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            let signer = resolve_signer(args.sign, args.signer.as_deref(), &config)?
+            // CLI --sign wins, then [reply] sign, then false.
+            let sign = args.sign || config.reply.sign.unwrap_or(false);
+            let signer = resolve_signer(sign, args.signer.as_deref(), &config)?
                 .map(|s| Box::new(s) as Box<dyn tl::sign::Signer>);
             let options = commands::reply::ReplyOptions {
                 id: args.id,
@@ -425,6 +464,32 @@ fn run() -> Result<ExitCode> {
             commands::verify::run(&git, &paths, &config, &repo, args.id)?;
             Ok(ExitCode::SUCCESS)
         }
+    }
+}
+
+/// Resolve the list output format: CLI flag, then config, then `Table`.
+///
+/// An unknown config value is reported as an error before any post is listed.
+///
+/// # Arguments
+///
+/// * `cli` — the value given on the command line, if any.
+/// * `config` — the value read from `[list] format`, if any.
+///
+/// # Returns
+///
+/// The effective [`ListFormat`].
+fn resolve_list_format(cli: Option<ListFormat>, config: Option<&str>) -> Result<ListFormat> {
+    if let Some(fmt) = cli {
+        return Ok(fmt);
+    }
+    match config {
+        None => Ok(ListFormat::Table),
+        Some("table") => Ok(ListFormat::Table),
+        Some("json") => Ok(ListFormat::Json),
+        Some(other) => Err(anyhow::anyhow!(
+            "invalid `[list] format` value `{other}` (expected `table` or `json`)"
+        )),
     }
 }
 
@@ -518,7 +583,11 @@ fn resolve_table_colors(
             colors.set_field(field, tl::color::ColorSpec::parse(spec)?);
         }
     }
-    if let Some(spec) = args.color_signed_char.as_deref() {
+    if let Some(spec) = args
+        .color_signed_char
+        .as_deref()
+        .or(config.list.color_signed_char.as_deref())
+    {
         colors.set_signed(tl::color::ColorSpec::parse(spec)?);
     }
 
@@ -646,5 +715,32 @@ mod tests {
         let config = Config::default();
         let err = resolve_active_repo(None, &config).unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
+    }
+
+    #[test]
+    fn resolve_list_format_prefers_cli() {
+        assert_eq!(
+            resolve_list_format(Some(ListFormat::Json), Some("table")).unwrap(),
+            ListFormat::Json
+        );
+    }
+
+    #[test]
+    fn resolve_list_format_falls_back_to_config() {
+        assert_eq!(
+            resolve_list_format(None, Some("json")).unwrap(),
+            ListFormat::Json
+        );
+    }
+
+    #[test]
+    fn resolve_list_format_defaults_to_table() {
+        assert_eq!(resolve_list_format(None, None).unwrap(), ListFormat::Table);
+    }
+
+    #[test]
+    fn resolve_list_format_rejects_unknown_config_value() {
+        let err = resolve_list_format(None, Some("xml")).unwrap_err();
+        assert!(err.to_string().contains("invalid `[list] format`"));
     }
 }
