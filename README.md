@@ -212,10 +212,10 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 
 ```console
 $ tl list
-1.  2026-08-01 15:25:30  alice  💬  hello world 🌍
-2.  2026-08-01 15:20:00  bob    ⤷  nice one
-3.  2026-08-01 15:10:00  alice  ✚  follow https://example.com/bob/timeline.git
-4.  2026-08-01 15:10:00  alice  💬  first post!
+1.  2026-08-01 15:10:00  alice  ✚  follow https://example.com/bob/timeline.git
+2.  2026-08-01 15:10:00  alice  💬  first post!
+3.  2026-08-01 15:25:30  alice  💬  hello world 🌍
+4.  2026-08-01 15:20:00  bob    ⤷    nice one
 ```
 
 Every column is padded to the width of its widest value, so the fields line up
@@ -235,9 +235,10 @@ Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
 `reply`, everything else is a `post`.
 
-Every post is prefixed with a **sequential id** (1-based, newest first over the
-whole timeline). Ids stay stable no matter the `--limit` or `--reverse` flags,
-so you can use them later to reply to or expand a specific post.
+Every post is prefixed with a **sequential id** (1-based, oldest first over
+the whole timeline by default). Ids stay stable no matter the `--limit` or
+`--reverse` flags, so you can use them later to reply to or expand a specific
+post. Pass `--reverse` to print the newest posts first.
 
 Replies show only their text: the `reply <sha3>:<commit>` link that identifies
 the parent is hidden from the output and used only to build the thread.
@@ -261,7 +262,7 @@ Options:
 |------------------------|---------------------------------------------------------|
 | `--limit <N>`          | Show at most `N` posts.                                 |
 | `--user-only`          | Only show posts from your own timeline.                 |
-| `--reverse`            | Print oldest posts first.                               |
+| `--reverse`            | Print newest posts first (the default is oldest first). |
 | `--date-format <FMT>`  | `strftime`-style format for post dates. Overrides the config value. |
 | `--show-orphans`       | Keep replies whose original message is missing.         |
 | `--format <FMT>`       | Output format: `table` (default) or `json`.             |
@@ -296,7 +297,7 @@ Ask for the timeline as JSON for scripting:
 
 ```console
 $ tl list --format json
-[{"id":1,"source":"alice","kind":"post","date":"2026-08-01 15:25:30","message":"hello world","message_id":"1267de09...:2f34bb8"}]
+[{"id":1,"source":"alice","kind":"post","date":"2026-08-01 15:10:00","message":"first post!","message_id":"1267de09...:2f34bb8"}]
 ```
 
 Each JSON post carries `id`, `source`, `kind`, `date`, `message`,
@@ -306,9 +307,13 @@ Pick the columns you want in the table:
 
 ```console
 $ tl list --fields id,kind,message
-1.  post    hello world
-2.  reply   nice one
+1.  follow  follow https://example.com/bob/timeline.git
+2.  post    first post!
+3.  post    hello world 🌍
+4.  reply     nice one
 ```
+
+The reply row is indented (depth × `--reply-indent`) under its parent.
 
 Available fields: `id`, `date`, `user`, `kind_char`, `message` (the default
 set), plus `kind` (the kind name), `account` (SHA3 user id), `commit` (commit

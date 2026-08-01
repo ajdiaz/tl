@@ -129,7 +129,7 @@ struct ListArgs {
     /// Only show posts from your own timeline.
     #[arg(long)]
     user_only: bool,
-    /// Print oldest posts first.
+    /// Print newest posts first (the default is oldest first).
     #[arg(long)]
     reverse: bool,
     /// strftime-style format for post dates. Overrides `list.date_format` in

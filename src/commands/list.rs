@@ -831,7 +831,7 @@ pub fn run(
 
 /// Find a post by its sequential id, or `None` when no such post exists.
 ///
-/// The id is the one printed by [`run`] (1-based, newest first, over the whole
+/// The id is the one printed by [`run`] (1-based, oldest first, over the whole
 /// timeline including followed users). Orphan replies are not part of the
 /// numbering, matching the default `tl list` output. This lets commands such
 /// as `reply` reference a post by the number shown in `tl list`.
@@ -887,7 +887,7 @@ pub fn find_by_id(
 ///
 /// # Returns
 ///
-/// The posts, threaded and newest first, each carrying its sequential id.
+/// The posts, threaded and oldest first, each carrying its sequential id.
 fn ordered_posts(
     git: &dyn Git,
     paths: &Paths,
@@ -909,7 +909,8 @@ fn ordered_posts(
 /// Every post is keyed by its [`Post::message_id`]; a reply's parent id is
 /// parsed from its subject. Posts that are not replies (plus orphan replies
 /// when `show_orphans`) become roots, and each reply is emitted directly after
-/// its parent, newest first, so a full conversation thread reads top to bottom.
+/// its parent in oldest-first order, so a full conversation thread reads top
+/// to bottom from the oldest root downward.
 ///
 /// # Arguments
 ///
@@ -917,7 +918,7 @@ fn ordered_posts(
 /// * `show_orphans` — when `true`, keep replies whose parent is missing.
 fn thread_posts(posts: &mut Vec<Post>, show_orphans: bool) {
     let mut all = std::mem::take(posts);
-    all.sort_by(|a, b| b.commit.date.cmp(&a.commit.date));
+    all.sort_by(|a, b| a.commit.date.cmp(&b.commit.date));
 
     // Map every present message id to its position.
     let by_id: std::collections::HashMap<String, usize> = all
@@ -955,7 +956,7 @@ fn thread_posts(posts: &mut Vec<Post>, show_orphans: bool) {
     *posts = threaded;
 }
 
-/// Recursively append a post and its (already newest-first) replies.
+/// Recursively append a post and its (already oldest-first) replies.
 ///
 /// Each reply carries its nesting `depth`, used to indent the table row.
 ///
@@ -1110,14 +1111,14 @@ mod tests {
     }
 
     #[test]
-    fn list_merges_and_sorts_newest_first() {
+    fn list_merges_and_sorts_oldest_first() {
         let (paths, config, _dir) = setup(vec!["https://u1.git", "https://u2.git"]);
         let git =
             MockGit::with_commits(vec![commit("01", "oldest-own"), commit("03", "newest-own")]);
         // MockGit returns the same commits for every repo, so the ordering test
         // is driven by the date sort alone.
         let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
-        assert!(posts[0].commit.date >= posts.last().unwrap().commit.date);
+        assert!(posts[0].commit.date <= posts.last().unwrap().commit.date);
         assert!(posts.len() >= 4);
     }
 
@@ -1137,15 +1138,15 @@ mod tests {
     fn find_by_id_returns_matching_post() {
         let (paths, config, _dir) = setup(vec![]);
         let git = MockGit::with_commits(vec![commit("01", "a"), commit("03", "c")]);
-        // The newest post (date 03) is id 1.
+        // The oldest post (date 01) is id 1.
         let post = find_by_id(&git, &paths, &config, "main", 1)
             .expect("run")
             .expect("post");
-        assert_eq!(post.commit.date, "2026-01-03T10:00:00+00:00");
+        assert_eq!(post.commit.date, "2026-01-01T10:00:00+00:00");
         let post = find_by_id(&git, &paths, &config, "main", 2)
             .expect("run")
             .expect("post");
-        assert_eq!(post.commit.date, "2026-01-01T10:00:00+00:00");
+        assert_eq!(post.commit.date, "2026-01-03T10:00:00+00:00");
     }
 
     #[test]
@@ -1744,9 +1745,10 @@ mod tests {
     }
 
     #[test]
-    fn list_reverse_flips_order() {
+    fn list_reverse_flips_to_newest_first() {
         let (paths, config, _dir) = setup(vec![]);
         let git = MockGit::with_commits(vec![commit("01", "a"), commit("03", "c")]);
+        // The default is oldest first; --reverse flips it to newest first.
         let posts = run(
             &git,
             &paths,
@@ -1758,8 +1760,8 @@ mod tests {
             },
         )
         .expect("run");
-        assert_eq!(posts[0].commit.date, "2026-01-01T10:00:00+00:00");
-        assert_eq!(posts[1].commit.date, "2026-01-03T10:00:00+00:00");
+        assert_eq!(posts[0].commit.date, "2026-01-03T10:00:00+00:00");
+        assert_eq!(posts[1].commit.date, "2026-01-01T10:00:00+00:00");
     }
 
     #[test]

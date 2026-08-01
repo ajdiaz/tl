@@ -84,12 +84,12 @@
 //! ### `list`
 //!
 //! Lists posts from the active repository's timeline and, unless `--user-only`
-//! is given, from every timeline it follows. Posts are sorted newest-first by
+//! is given, from every timeline it follows. Posts are sorted oldest-first by
 //! default. Each message shows its type — `post`, `follow` or `reply` —
 //! inferred from the commit subject (a `follow <url>` subject is a follow, a
 //! `reply <id> <text>` subject is a reply).
 //!
-//! Every post is prefixed with a sequential id (1-based, newest first, over
+//! Every post is prefixed with a sequential id (1-based, oldest first, over
 //! the whole timeline including followed users). The ids are stable regardless
 //! of `--reverse` or `--limit`, so they can be passed to
 //! [`commands::list::find_by_id`] or the `reply` command to refer to a
@@ -108,7 +108,7 @@
 //! Options:
 //!
 //! * `--user-only` — only show posts from your own timeline.
-//! * `--reverse` — show oldest posts first.
+//! * `--reverse` — show newest posts first (the default is oldest first).
 //! * `--limit <N>` — show at most `N` posts.
 //! * `--date-format <FMT>` — `strftime`-style format for post dates; defaults
 //!   to `%Y-%m-%d %H:%M:%S` (`YYYY-mm-dd HH:MM:ss`). When set in the config
