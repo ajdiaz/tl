@@ -137,6 +137,12 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: false.
 # user_only = false
 
+# Exclude posts from followed timelines (equivalent to `user_only`). The
+# `--no-follow` flag on the command line always enables this.
+#
+# Default: false.
+# no_follow = false
+
 # Print newest posts first. The `--reverse` flag on the command line always
 # enables this.
 #

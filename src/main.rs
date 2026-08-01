@@ -129,6 +129,9 @@ struct ListArgs {
     /// Only show posts from your own timeline.
     #[arg(long)]
     user_only: bool,
+    /// Exclude posts from followed timelines (equivalent to `--user-only`).
+    #[arg(long)]
+    no_follow: bool,
     /// Print newest posts first (the default is oldest first).
     #[arg(long)]
     reverse: bool,
@@ -357,7 +360,12 @@ fn run() -> Result<ExitCode> {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             // CLI > config > default (false) for every bool flag.
             let show_orphans = args.show_orphans || config.list.show_orphans.unwrap_or(false);
-            let user_only = args.user_only || config.list.user_only.unwrap_or(false);
+            // `--user-only` and `--no-follow` are equivalent: both skip the
+            // followed timelines.
+            let user_only = args.user_only
+                || args.no_follow
+                || config.list.user_only.unwrap_or(false)
+                || config.list.no_follow.unwrap_or(false);
             let reverse = args.reverse || config.list.reverse.unwrap_or(false);
             // CLI > config > default for option values.
             let limit = args.limit.or(config.list.limit);

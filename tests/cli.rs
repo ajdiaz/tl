@@ -1043,6 +1043,42 @@ fn list_bad_mention_regex_fails() {
 }
 
 #[test]
+fn list_no_follow_excludes_followed_timelines() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let remote = make_remote_remote(dir.path(), "bob", "bob's first post");
+    ok(
+        &data,
+        &config,
+        &["follow", &remote.to_string_lossy(), "--alias", "bob"],
+    );
+    ok(&data, &config, &["post", "my post"]);
+
+    // Without --no-follow the followed post is visible.
+    let all = ok(&data, &config, &["list", "--fields", "message"]);
+    assert!(all.contains("bob's first post"), "default:\n{all}");
+    assert!(all.contains("my post"), "default:\n{all}");
+
+    // --no-follow hides the followed post.
+    let only_mine = ok(
+        &data,
+        &config,
+        &["list", "--fields", "message", "--no-follow"],
+    );
+    assert!(only_mine.contains("my post"), "no-follow:\n{only_mine}");
+    assert!(
+        !only_mine.contains("bob's first post"),
+        "followed post leaked:\n{only_mine}"
+    );
+}
+
+#[test]
 fn list_user_char_prefixes_user_column() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

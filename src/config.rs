@@ -224,6 +224,12 @@ pub struct List {
     /// the config value.
     #[serde(default)]
     pub user_only: Option<bool>,
+    /// Exclude posts from followed timelines (equivalent to `user_only`).
+    ///
+    /// The CLI `--no-follow` flag, when given, enables this regardless of
+    /// the config value.
+    #[serde(default)]
+    pub no_follow: Option<bool>,
     /// Print newest posts first.
     ///
     /// The CLI `--reverse` flag, when given, enables this regardless of the
@@ -594,6 +600,7 @@ mod tests {
             "date_format",
             "limit",
             "user_only",
+            "no_follow",
             "reverse",
             "format",
             "fields",
@@ -642,6 +649,7 @@ mod tests {
         full.list.date_format = Some("%Y/%m/%d".into());
         full.list.limit = Some(10);
         full.list.user_only = Some(true);
+        full.list.no_follow = Some(true);
         full.list.reverse = Some(true);
         full.list.format = Some("json".into());
         full.list.fields = Some("id,message".into());
@@ -692,6 +700,7 @@ mod tests {
         assert_eq!(round.data_dir(), Some("/tmp/tl-data"));
         assert_eq!(round.list.limit, Some(10));
         assert_eq!(round.list.user_only, Some(true));
+        assert_eq!(round.list.no_follow, Some(true));
         assert_eq!(round.list.reverse, Some(true));
         assert_eq!(round.list.format.as_deref(), Some("json"));
         assert_eq!(round.list.fields.as_deref(), Some("id,message"));
