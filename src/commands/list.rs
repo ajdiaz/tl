@@ -813,14 +813,12 @@ pub fn run(
         .repo(repo)
         .with_context(|| format!("repository `{repo}` not found in the config"))?;
 
-    let mut posts = ordered_posts(
-        git,
-        paths,
-        repo_cfg,
-        options.no_follow,
-        options.show_orphans,
-        repo,
-    )?;
+    // `--no-follow` hides the followed timelines, which would turn any reply
+    // whose parent lives in a followed timeline into an orphan. Imply
+    // `show_orphans` so those replies are still printed (rooted, since their
+    // parent is intentionally hidden).
+    let show_orphans = options.show_orphans || options.no_follow;
+    let mut posts = ordered_posts(git, paths, repo_cfg, options.no_follow, show_orphans, repo)?;
     if options.reverse {
         posts.reverse();
     }

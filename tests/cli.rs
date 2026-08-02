@@ -1087,6 +1087,43 @@ fn list_no_follow_excludes_followed_timelines() {
 }
 
 #[test]
+fn list_no_follow_keeps_replies_to_followed_posts() {
+    // A reply to a post in a followed timeline must still appear under
+    // `--no-follow`, even though the parent post is intentionally hidden.
+    // Otherwise the reply silently disappears because it becomes an orphan.
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let remote = make_remote_remote(dir.path(), "bob", "bob's first post");
+    ok(
+        &data,
+        &config,
+        &["follow", &remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // Reply to the followed post (id 2 in default oldest-first ordering).
+    ok(&data, &config, &["reply", "2", "answering bob"]);
+
+    // Under `--no-follow` the reply is still printed (rooted, since its
+    // parent is hidden), not silently dropped as an orphan.
+    let out = ok(
+        &data,
+        &config,
+        &["list", "--no-follow", "--fields", "message"],
+    );
+    assert!(out.contains("answering bob"), "reply lost:\n{out}");
+    assert!(
+        !out.contains("bob's first post"),
+        "followed post leaked:\n{out}"
+    );
+}
+
+#[test]
 fn list_user_char_prefixes_user_column() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");
