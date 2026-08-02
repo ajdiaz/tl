@@ -695,6 +695,171 @@ fn reply_to_missing_id_fails() {
 }
 
 #[test]
+fn repost_commits_subject_and_encapsulates_original() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let timeline = default_timeline(&data);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "original post"]);
+
+    // Repost the first message.
+    let out = ok(&data, &config, &["repost", "1"]);
+    assert!(out.contains("reposted"), "repost was:\n{out}");
+
+    // The repost is listed with its own kind character and shows the original
+    // message text; the original message id link is hidden from display.
+    let list = ok(&data, &config, &["list"]);
+    assert!(list.contains("original post"), "list:\n{list}");
+    assert!(list.contains("🔁"), "list:\n{list}");
+
+    // The commit subject references the original message id and text.
+    let orig_hash = git(&timeline, &["rev-parse", "HEAD~1"]).trim().to_string();
+    let parent_id = format!("{}:{orig_hash}", tl::ids::user_id("p"));
+    let subject = git(&timeline, &["log", "--format=%s", "-1"]);
+    assert_eq!(
+        subject.trim(),
+        format!("repost {parent_id} original post"),
+        "subject was:\n{subject}"
+    );
+
+    // The original commit object was encapsulated verbatim under REPOST/.
+    let enc = timeline.join("REPOST").join(&orig_hash).join("original");
+    let raw = git(&timeline, &["cat-file", "commit", &orig_hash]);
+    assert_eq!(
+        std::fs::read(&enc).expect("read encapsulated"),
+        raw.as_bytes(),
+        "encapsulated original must match the raw commit object"
+    );
+}
+
+#[test]
+fn repost_followed_post_reads_from_submodule() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let timeline = default_timeline(&data);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let remote = make_remote_remote(dir.path(), "bob", "bob's first post");
+    ok(
+        &data,
+        &config,
+        &["follow", &remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // Repost bob's post (id 2 in default ordering: 1 is the local "follow"
+    // commit, 2 is bob's post). The original is read from the submodule.
+    ok(&data, &config, &["repost", "2"]);
+    let bob_id = tl::ids::user_id(&remote.to_string_lossy());
+    let sub = timeline.join("FOLLOW").join(&bob_id);
+    let bob_hash = git(&sub, &["rev-parse", "HEAD"]).trim().to_string();
+    let parent_id = format!("{bob_id}:{bob_hash}");
+
+    let subject = git(&timeline, &["log", "--format=%s", "-1"]);
+    assert_eq!(
+        subject.trim(),
+        format!("repost {parent_id} bob's first post"),
+        "subject was:\n{subject}"
+    );
+
+    // The encapsulated copy of bob's commit object lives in the local timeline.
+    let enc = timeline.join("REPOST").join(&bob_hash).join("original");
+    let raw = git(&sub, &["cat-file", "commit", "HEAD"]);
+    assert_eq!(
+        std::fs::read(&enc).expect("read encapsulated"),
+        raw.as_bytes()
+    );
+}
+
+#[test]
+fn repost_to_missing_id_fails() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let out = tl(&data, &config, &["repost", "99"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no post with id"));
+}
+
+#[test]
+fn repost_verify_checks_encapsulated_signature() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // A fake `pqp` binary that always signs and verifies, as in the signing
+    // integration test.
+    let fake_bin = dir.path().join("pqp");
+    std::fs::write(
+        &fake_bin,
+        "#!/bin/sh\n\
+         case \"$1\" in\n\
+         sign)\n\
+           shift\n\
+           while [ $# -gt 0 ]; do\n\
+             case \"$1\" in\n\
+               -u) shift 2 ;;\n\
+               -o) out=\"$2\"; shift 2 ;;\n\
+               --no-passphrase|--allow-expired) shift ;;\n\
+               *) input=\"$1\"; shift ;;\n\
+             esac\n\
+           done\n\
+           cp \"$input\" \"$out\"\n\
+           ;;\n\
+         verify)\n\
+           exit 0\n\
+           ;;\n\
+         esac\n",
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\nkey = \"fake-key\"\n",
+            fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    // Sign a post, then repost it.
+    ok(&data, &config, &["post", "--sign", "signed hello"]);
+    ok(&data, &config, &["repost", "1"]);
+
+    // The repost commit itself is unsigned; verification reads the
+    // encapsulated original (which carries the gpgsig) and verifies it.
+    let verified = ok(&data, &config, &["verify", "2"]);
+    assert!(verified.contains("valid signature"), "verify:\n{verified}");
+}
+
+#[test]
 fn list_show_orphans_keeps_dangling_replies() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

@@ -91,6 +91,8 @@ pub struct KindChars {
     pub follow: char,
     /// Character for replies.
     pub reply: char,
+    /// Character for reposts.
+    pub repost: char,
     /// Character shown for a signed message.
     pub signed: char,
     /// Character prefixed to the user name/id in the user column.
@@ -98,13 +100,14 @@ pub struct KindChars {
 }
 
 impl Default for KindChars {
-    /// `💬` for posts, `✚` for follows, `⤷` for replies, `✹` for signed
-    /// messages and `@` for the user column.
+    /// `💬` for posts, `✚` for follows, `⤷` for replies, `🔁` for reposts,
+    /// `✹` for signed messages and `@` for the user column.
     fn default() -> Self {
         KindChars {
             post: '💬',
             follow: '✚',
             reply: '⤷',
+            repost: '🔁',
             signed: '✹',
             user: '@',
         }
@@ -119,6 +122,7 @@ impl KindChars {
     /// * `post` — optional override for posts.
     /// * `follow` — optional override for follows.
     /// * `reply` — optional override for replies.
+    /// * `repost` — optional override for reposts.
     /// * `signed` — optional override for signed messages.
     /// * `user` — optional override for the user column prefix.
     ///
@@ -129,6 +133,7 @@ impl KindChars {
         post: Option<char>,
         follow: Option<char>,
         reply: Option<char>,
+        repost: Option<char>,
         signed: Option<char>,
         user: Option<char>,
     ) -> Self {
@@ -137,6 +142,7 @@ impl KindChars {
             post: post.unwrap_or(base.post),
             follow: follow.unwrap_or(base.follow),
             reply: reply.unwrap_or(base.reply),
+            repost: repost.unwrap_or(base.repost),
             signed: signed.unwrap_or(base.signed),
             user: user.unwrap_or(base.user),
         }
@@ -156,6 +162,7 @@ impl KindChars {
             crate::git::PostKind::Post => self.post,
             crate::git::PostKind::Follow => self.follow,
             crate::git::PostKind::Reply => self.reply,
+            crate::git::PostKind::Repost => self.repost,
         }
     }
 }
@@ -183,7 +190,7 @@ pub enum Field {
     Repo,
     /// The unique message id: `sha3(repo_url):commit`.
     MessageId,
-    /// For replies, the id of the post being answered.
+    /// For replies and reposts, the id of the message being answered or shared.
     Parent,
 }
 
@@ -283,7 +290,7 @@ impl Field {
             Field::Commit => post.commit.hash.clone(),
             Field::Repo => post.repo_url.clone(),
             Field::MessageId => post.message_id(),
-            Field::Parent => crate::git::reply_parent_id(&post.commit.message)
+            Field::Parent => crate::git::parent_id(&post.commit.message)
                 .unwrap_or_default()
                 .to_string(),
         }
@@ -713,15 +720,16 @@ pub struct JsonPost {
     pub id: usize,
     /// Display name of the timeline the post comes from.
     pub source: String,
-    /// The message kind: `post`, `follow` or `reply`.
+    /// The message kind: `post`, `follow`, `reply` or `repost`.
     pub kind: &'static str,
     /// The date, formatted with the effective date format.
     pub date: String,
-    /// The message text (replies hide their parent link).
+    /// The message text (replies and reposts hide their parent link).
     pub message: String,
     /// The unique message id of the post.
     pub message_id: String,
-    /// For replies, the id of the post being answered; absent otherwise.
+    /// For replies and reposts, the id of the message being answered or shared;
+    /// absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
 }
@@ -743,9 +751,13 @@ impl JsonPost {
             crate::git::PostKind::Post => "post",
             crate::git::PostKind::Follow => "follow",
             crate::git::PostKind::Reply => "reply",
+            crate::git::PostKind::Repost => "repost",
         };
-        let parent_id = if kind == "reply" {
-            crate::git::reply_parent_id(&post.commit.message).map(str::to_string)
+        let parent_id = if matches!(
+            post.commit.kind(),
+            crate::git::PostKind::Reply | crate::git::PostKind::Repost
+        ) {
+            crate::git::parent_id(&post.commit.message).map(str::to_string)
         } else {
             None
         };
@@ -1372,7 +1384,8 @@ mod tests {
             ),
             "⤷"
         );
-        let custom = KindChars::from_options(Some('P'), Some('F'), Some('R'), None, None);
+        let custom =
+            KindChars::from_options(Some('P'), Some('F'), Some('R'), Some('B'), None, None);
         assert_eq!(
             render_row(
                 &post_p,
@@ -1415,7 +1428,7 @@ mod tests {
         assert_eq!(row, "@main");
 
         // A custom user char replaces the default prefix.
-        let custom = KindChars::from_options(None, None, None, None, Some('~'));
+        let custom = KindChars::from_options(None, None, None, None, None, Some('~'));
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1459,7 +1472,7 @@ mod tests {
         assert_eq!(row, "✹💬");
 
         // The signed char is configurable and still precedes the kind char.
-        let custom = KindChars::from_options(None, None, None, Some('S'), None);
+        let custom = KindChars::from_options(None, None, None, None, Some('S'), None);
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,

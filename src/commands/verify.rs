@@ -4,6 +4,11 @@
 //! object, extracts the `gpgsig` signature and the exact payload it covers, and
 //! verifies them with the external `pqp` (or `gpg`) tool.
 //!
+//! A repost (`repost <id> <text>`) encapsulates the original commit object
+//! verbatim under `REPOST/<hash>/original` in the timeline, so verifying a
+//! repost checks the signature of the encapsulated original message rather than
+//! the (possibly unsigned) repost commit itself.
+//!
 //! When the author's public key is not available via the configured signer,
 //! `tl` looks for a `PQPKEY` (or `PGPKEY`) file at the root of the author's
 //! timeline (the followed submodule), imports it into a tl-owned keyring (see
@@ -12,8 +17,9 @@
 use anyhow::{bail, Context, Result};
 
 use crate::commands::list;
+use crate::commands::repost::{ORIGINAL_FILE, REPOST_DIR};
 use crate::config::Config;
-use crate::git::{self, Git};
+use crate::git::{self, Git, PostKind};
 use crate::ids::user_id;
 use crate::keyring::{Keyring, SigFormat};
 use crate::paths::Paths;
@@ -44,15 +50,41 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     let post = list::find_by_id(git, paths, config, repo, id)?
         .with_context(|| format!("no post with id `{id}` in the timeline"))?;
 
-    // The commit object lives in the repository the post was posted to: the
-    // local timeline for our own posts, or the followed submodule otherwise.
-    let pull_url = config.repo(repo).map(|r| r.pull_url.as_str()).unwrap_or("");
-    let repo_dir = if post.repo_url == pull_url {
-        timeline
+    // A repost shares the content of an earlier message; the message being
+    // verified is the encapsulated original commit stored in the repost, whose
+    // commit object may carry its own signature. Anything else is verified as
+    // itself.
+    let (content, author_dir, label) = if post.commit.kind() == PostKind::Repost {
+        let original_id = git::repost_parent_id(&post.commit.message)
+            .context("repost subject has no parent id")?;
+        let (owner_id, commit_hash) = original_id
+            .split_once(':')
+            .context("malformed repost parent id")?;
+        let enc = format!("{REPOST_DIR}/{commit_hash}/{ORIGINAL_FILE}");
+        let content = git
+            .cat_file(&timeline, &enc)
+            .with_context(|| format!("cannot read encapsulated original of post `{id}`"))?;
+        let author_dir = if owner_id == user_id(&pull_url(config, repo)) {
+            timeline.clone()
+        } else {
+            paths.follow(repo).join(owner_id)
+        };
+        (content, author_dir, original_id.to_string())
     } else {
-        paths.follow(repo).join(user_id(&post.repo_url))
+        // The commit object lives in the repository the post was posted to:
+        // the local timeline for our own posts, or the followed submodule
+        // otherwise.
+        let repo_dir = if post.repo_url == pull_url(config, repo) {
+            timeline.clone()
+        } else {
+            paths.follow(repo).join(user_id(&post.repo_url))
+        };
+        (
+            git.cat_commit(&repo_dir, &post.commit.hash)?,
+            repo_dir,
+            post.repo_url.clone(),
+        )
     };
-    let content = git.cat_commit(&repo_dir, &post.commit.hash)?;
 
     let (payload, signature) = git::extract_commit_signature(&content)
         .with_context(|| format!("post `{id}` is not signed"))?;
@@ -68,13 +100,12 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     // Otherwise we do not hold the author's key: look it up in the author's
     // followed timeline and verify against a tl-owned keyring.
     let format = SigFormat::detect(&signature);
-    let key_file = repo_dir.join(format.key_file());
+    let key_file = author_dir.join(format.key_file());
     if !key_file.is_file() {
         bail!(
             "cannot verify post `{id}`: the author's public key is not available; \
-             publish a `{}` file in the root of `{}`",
+             publish a `{}` file in the root of `{label}`",
             format.key_file(),
-            post.repo_url
         );
     }
 
@@ -96,6 +127,14 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
         .with_context(|| format!("signature of post `{id}` is invalid"))?;
     eprintln!("verified: post `{id}` has a valid signature");
     Ok(())
+}
+
+/// The active repository's pull URL, or an empty string when missing.
+fn pull_url(config: &Config, repo: &str) -> String {
+    config
+        .repo(repo)
+        .map(|r| r.pull_url.clone())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -124,6 +163,32 @@ mod tests {
             message: msg.into(),
             signed: false,
         }
+    }
+
+    #[test]
+    fn verify_checks_encapsulated_original_of_repost() {
+        let dir = tempdir().expect("tempdir");
+        let log = dir.path().join("calls.log");
+        let program = fake_tool(dir.path(), &log);
+        let (paths, mut config) = setup_followed(&dir, "https://example.com/me.git");
+
+        // The timeline publishes our own post-quantum public key.
+        std::fs::write(paths.timeline("main").join("PQPKEY"), b"pubkey").expect("write PQPKEY");
+
+        config.sign.program = Some(program.to_string_lossy().into_owned());
+        let owner_id = crate::ids::user_id("p");
+        let subject = format!("repost {owner_id}:abc original text");
+        let mut git =
+            MockGit::with_cat_file(signed_content("abc", "ML-DSA+SHA3-256+BASE64::QUJDREVG"));
+        git.set_commits(vec![commit("repost1", &subject)]);
+
+        // The repost commit itself is unsigned, so verification must read the
+        // encapsulated original and verify its signature instead.
+        run(&git, &paths, &config, "main", 1).expect("verify");
+        let calls = std::fs::read_to_string(&log).expect("read log");
+        assert!(calls.contains("import"), "calls:\n{calls}");
+        assert!(calls.contains("--keyring-path"), "calls:\n{calls}");
+        assert!(calls.contains("verify"), "calls:\n{calls}");
     }
 
     #[test]
@@ -210,6 +275,9 @@ mod tests {
             Ok("unsigned".into())
         }
         fn cat_commit(&self, _d: &Path, _h: &str) -> Result<Vec<u8>, crate::git::GitError> {
+            Ok(self.signed_content.clone())
+        }
+        fn cat_file(&self, _d: &Path, _s: &str) -> Result<Vec<u8>, crate::git::GitError> {
             Ok(self.signed_content.clone())
         }
         fn write_commit(&self, _d: &Path, _c: &[u8]) -> Result<String, crate::git::GitError> {

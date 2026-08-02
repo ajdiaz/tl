@@ -12,11 +12,14 @@
 //! * `tl git <ARGS>...` — run raw `git` commands in the active repository's
 //!   timeline, propagating the exit code.
 //! * `tl info` — show details about a repository's timeline.
-//! * `tl list [--limit <N>] [--user-only] [--reverse] [--date-format <FMT>]` —
+//! * `tl list [--limit <N>] [--no-follow] [--reverse] [--date-format <FMT>]` —
 //!   print the timeline, formatting post dates with `FMT` (strftime-style).
 //! * `tl post <MESSAGE> [--attach <FILE>]... [--sign]` — publish a post,
 //!   optionally attaching files; `--sign` signs it with PQP (key from
 //!   `--signer` or the `[sign] key` config).
+//! * `tl reply <ID> <MESSAGE> [--attach <FILE>]... [--sign]` — reply to a post.
+//! * `tl repost <ID> [--sign]` — share a post on your own timeline,
+//!   encapsulating the original message (and its signature) in the repost.
 //! * `tl reset` — discard any dirty files in a repository's timeline.
 //! * `tl sync` — pull new messages from your remote and followed users.
 //! * `tl verify <ID>` — verify the signature of a post.
@@ -86,6 +89,8 @@ enum Command {
     Post(PostArgs),
     /// Reply to a post shown in the timeline.
     Reply(ReplyArgs),
+    /// Share a post shown in the timeline on your own timeline.
+    Repost(RepostArgs),
     /// Discard any dirty files in a repository's timeline.
     Reset,
     /// Update your local timeline with new messages from your remote and the
@@ -156,6 +161,9 @@ struct ListArgs {
     /// Character used to render replies in the table.
     #[arg(long)]
     kind_reply_char: Option<char>,
+    /// Character used to render reposts in the table.
+    #[arg(long)]
+    kind_repost_char: Option<char>,
     /// Character used to render signed messages in the table.
     #[arg(long)]
     kind_signed_char: Option<char>,
@@ -233,6 +241,18 @@ struct ReplyArgs {
     #[arg(long = "attach")]
     attach: Vec<PathBuf>,
     /// Sign the reply with the PQP key given by `--signer` or `[sign] key`.
+    #[arg(long)]
+    sign: bool,
+    /// PQP key ID or user ID to sign with.
+    #[arg(long)]
+    signer: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct RepostArgs {
+    /// Sequential id of the post to share, as shown by `tl list`.
+    id: usize,
+    /// Sign the repost with the PQP key given by `--signer` or `[sign] key`.
     #[arg(long)]
     sign: bool,
     /// PQP key ID or user ID to sign with.
@@ -452,6 +472,19 @@ fn run() -> Result<ExitCode> {
             commands::reply::run(&git, &paths, &config, &repo, options)?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Repost(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            // CLI --sign wins, then [repost] sign, then false.
+            let sign = args.sign || config.repost.sign.unwrap_or(false);
+            let signer = resolve_signer(sign, args.signer.as_deref(), &config)?
+                .map(|s| Box::new(s) as Box<dyn tl::sign::Signer>);
+            let options = commands::repost::RepostOptions {
+                id: args.id,
+                signer,
+            };
+            commands::repost::run(&git, &paths, &config, &repo, options)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Reset => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             commands::reset::run(&git, &paths, &repo)?;
@@ -515,6 +548,7 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
         args.kind_post_char.or(config.list.kind_post_char),
         args.kind_follow_char.or(config.list.kind_follow_char),
         args.kind_reply_char.or(config.list.kind_reply_char),
+        args.kind_repost_char.or(config.list.kind_repost_char),
         args.kind_signed_char.or(config.list.kind_signed_char),
         args.user_char.or(config.list.user_char),
     )

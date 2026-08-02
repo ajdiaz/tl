@@ -41,7 +41,9 @@ $XDG_DATA_HOME/tl/
         └── timeline/        # the repository timeline (a git repository)
             ├── FOLLOW/      # submodules of the users you follow
             │   └── <sha3-of-url>/   # one folder per followed user
-            └── ATTACH/<post>/       # files attached to a post
+            ├── ATTACH/<post>/       # files attached to a post
+            └── REPOST/<commit>/     # encapsulated original of a repost
+                └── original        # the raw shared commit object
 
 $XDG_CONFIG_HOME/tl/
 └── tl.toml                  # repositories, followed users, and aliases
@@ -124,6 +126,22 @@ replied to 7e047ff8...:35880afb...: thanks, that clears it up
 The reply is committed as `reply <parent-id> <text>` — where `<parent-id>` is
 the unique id of the message being answered (`sha3(repo_url):<commit>`) — and
 `tl list` threads it directly below its parent. Replies support `--attach` too.
+
+### 🔁 Repost a message
+
+Share any message shown by `tl list` on your own timeline:
+
+```console
+$ tl repost 4
+reposted 7e047ff8...:35880afb...: thanks, that clears it up
+```
+
+The repost is committed as `repost <id> <text>`, where `<id>` is the unique id
+of the shared message. The **original message is encapsulated verbatim**: its
+raw commit object — including its `gpgsig` signature header, if any — is copied
+into `REPOST/<commit>/original` inside your timeline, so the shared content and
+its signature stay verifiable forever. `tl verify` on a repost checks the
+encapsulated original, not the (possibly unsigned) repost commit.
 
 ### 🛡️ Sign and verify posts
 
@@ -216,24 +234,26 @@ $ tl list
 2.  2026-08-01 15:10:00  alice  💬  first post!
 3.  2026-08-01 15:25:30  alice  💬  hello world 🌍
 4.  2026-08-01 15:20:00  bob    ⤷    nice one
+5.  2026-08-02 09:00:00  alice  🔁  bob's first post
 ```
 
 Every column is padded to the width of its widest value, so the fields line up
 vertically. The kind is shown as a single Unicode character: `💬` for posts,
-`✚` for follows and `⤷` for replies. Override them with
-`--kind-post-char`, `--kind-follow-char` and `--kind-reply-char` (or the
-matching `[list]` config values), or show the kind name with
-`--fields id,date,user,kind,message`.
+`✚` for follows, `⤷` for replies and `🔁` for reposts. Override them with
+`--kind-post-char`, `--kind-follow-char`, `--kind-reply-char` and
+`--kind-repost-char` (or the matching `[list]` config values), or show the kind
+name with `--fields id,date,user,kind,message`.
 
 **Signed posts are flagged**: the kind column shows `✹` (configurable
 with `--kind-signed-char`, color with `--color-signed-char`) followed by the
 kind character, e.g. `✹💬` for a signed post — so you never lose the kind.
-The kind name becomes `post+signed`, `follow+signed` or `reply+signed`. Run
-`tl verify <ID>` to check a signature.
+The kind name becomes `post+signed`, `follow+signed`, `reply+signed` or
+`repost+signed`. Run `tl verify <ID>` to check a signature.
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
-`reply`, everything else is a `post`.
+`reply`, a `repost <id> <text>` commit is a `repost`, everything else is a
+`post`.
 
 Every post is prefixed with a **sequential id** (1-based, oldest first over
 the whole timeline by default). Ids stay stable no matter the `--limit` or
@@ -270,6 +290,7 @@ Options:
 | `--kind-post-char <C>` | Character used to render posts in the table.            |
 | `--kind-follow-char <C>` | Character used to render follows in the table.        |
 | `--kind-reply-char <C>` | Character used to render replies in the table.        |
+| `--kind-repost-char <C>` | Character used to render reposts in the table.       |
 | `--kind-signed-char <C>` | Character used to render signed messages in the table. |
 | `--user-char <C>`      | Character prefixed to the user name/id in the user column (default `@`). |
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
@@ -363,6 +384,10 @@ push_url = "git@example.com:alice/work.git"
 
 [list]
 date_format = "%Y-%m-%d %H:%M:%S"
+kind_repost_char = "🔁"
+
+[repost]
+sign = false
 ```
 
 See `config/tl.toml.sample` for a commented example.

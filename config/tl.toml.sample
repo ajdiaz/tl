@@ -18,6 +18,7 @@
 #   [list]                options for the `tl list` command
 #   [post]                options for the `tl post` command
 #   [reply]               options for the `tl reply` command
+#   [repost]              options for the `tl repost` command
 #   [sign]                options for signing posts
 #
 # Repositories and their following/aliases entries are maintained automatically
@@ -180,6 +181,12 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: "⤷"
 # kind_reply_char = "⤷"
 
+# Single Unicode character used to render reposts in the `tl list` table.
+# The `--kind-repost-char` flag overrides this value.
+#
+# Default: "🔁"
+# kind_repost_char = "🔁"
+
 # Single Unicode character used to render signed messages in the `tl list`
 # table (instead of the post/follow/reply character). The `--kind-signed-char`
 # flag overrides this value.
@@ -292,6 +299,19 @@ push_url = "git@example.com:alice/timeline.git"
 [reply]
 
 # Sign every reply by default. The CLI `--sign` flag on `tl reply` always
+# enables signing regardless of this value. When signing is enabled the
+# signer is resolved from `--signer` or `[sign] key`.
+#
+# Default: false.
+# sign = true
+
+# ----------------------------------------------------------------------------
+# [repost] — options for the `tl repost` command
+# ----------------------------------------------------------------------------
+# Options that tune how reposts are committed.
+[repost]
+
+# Sign every repost by default. The CLI `--sign` flag on `tl repost` always
 # enables signing regardless of this value. When signing is enabled the
 # signer is resolved from `--signer` or `[sign] key`.
 #

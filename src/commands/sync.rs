@@ -187,6 +187,13 @@ mod tests {
             ) -> Result<Vec<u8>, crate::git::GitError> {
                 Ok(vec![])
             }
+            fn cat_file(
+                &self,
+                _p: &std::path::Path,
+                _s: &str,
+            ) -> Result<Vec<u8>, crate::git::GitError> {
+                Ok(vec![])
+            }
             fn write_commit(
                 &self,
                 _p: &std::path::Path,

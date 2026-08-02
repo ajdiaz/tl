@@ -6,7 +6,8 @@
 //! * a map of user repositories (`[repo.<name>]`), each with its own pull and
 //!   push URLs, followed users and aliases,
 //! * the name of the default repository (the first one created), and
-//! * options for the `list` command (e.g. the date format).
+//! * options for the `list`, `post`, `reply` and `repost` commands (e.g. the
+//!   date format and default signing).
 //!
 //! Every repository is identified by its name, which acts as a human-friendly
 //! alias for the SHA3 user id. Aliases are **never** stored inside the timeline
@@ -132,6 +133,9 @@ pub struct Config {
     /// Options for the `reply` command.
     #[serde(default)]
     pub reply: Reply,
+    /// Options for the `repost` command.
+    #[serde(default)]
+    pub repost: Repost,
     /// Options for signing posts.
     #[serde(default)]
     pub sign: Sign,
@@ -206,6 +210,17 @@ pub struct Reply {
     pub sign: Option<bool>,
 }
 
+/// Options that tune the `repost` command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Repost {
+    /// Whether to sign every repost by default.
+    ///
+    /// The CLI `--sign` flag overrides this value. When signing is enabled the
+    /// signer is resolved from `--signer` or the `[sign] key` config value.
+    #[serde(default)]
+    pub sign: Option<bool>,
+}
+
 /// Options that tune the `list` command.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct List {
@@ -259,6 +274,10 @@ pub struct List {
     ///
     /// The CLI `--kind-reply-char` flag overrides this value.
     pub kind_reply_char: Option<char>,
+    /// Character used to render reposts in the table.
+    ///
+    /// The CLI `--kind-repost-char` flag overrides this value.
+    pub kind_repost_char: Option<char>,
     /// Character used to render signed messages in the table.
     ///
     /// The CLI `--kind-signed-char` flag overrides this value.
@@ -577,6 +596,7 @@ mod tests {
             "[list]",
             "[post]",
             "[reply]",
+            "[repost]",
             "[repo.<name>.following]",
             "[repo.<name>.aliases]",
         ] {
@@ -602,6 +622,7 @@ mod tests {
             "kind_post_char",
             "kind_follow_char",
             "kind_reply_char",
+            "kind_repost_char",
             "kind_signed_char",
             "user_char",
             "color",
@@ -616,6 +637,7 @@ mod tests {
             "sign",
             "create",
             "reply",
+            "repost",
             "program",
             "key",
             "gpg_program",
@@ -650,6 +672,7 @@ mod tests {
         full.list.kind_post_char = Some('P');
         full.list.kind_follow_char = Some('F');
         full.list.kind_reply_char = Some('R');
+        full.list.kind_repost_char = Some('B');
         full.list.kind_signed_char = Some('S');
         full.list.user_char = Some('@');
         full.list.color = Some(true);
@@ -667,6 +690,7 @@ mod tests {
         full.post.sign = Some(true);
         full.post.regex_mention = Some(r"@\w+".into());
         full.reply.sign = Some(true);
+        full.repost.sign = Some(true);
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         full.sign.gpg_program = Some("my-gpg".into());
@@ -700,6 +724,7 @@ mod tests {
         assert_eq!(round.list.kind_post_char, Some('P'));
         assert_eq!(round.list.kind_follow_char, Some('F'));
         assert_eq!(round.list.kind_reply_char, Some('R'));
+        assert_eq!(round.list.kind_repost_char, Some('B'));
         assert_eq!(round.list.kind_signed_char, Some('S'));
         assert_eq!(round.list.user_char, Some('@'));
         assert_eq!(round.list.color, Some(true));
@@ -727,6 +752,7 @@ mod tests {
         assert_eq!(round.post.sign, Some(true));
         assert_eq!(round.post.regex_mention.as_deref(), Some(r"@\w+"));
         assert_eq!(round.reply.sign, Some(true));
+        assert_eq!(round.repost.sign, Some(true));
         assert_eq!(round.sign_program(), "pqp");
         assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
         assert_eq!(round.gpg_program(), "my-gpg");

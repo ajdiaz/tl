@@ -64,10 +64,10 @@ disk, the pull and push URLs, the SHA3 user id, the number of messages, and the
 number of followed users.
 .SS list
 List posts from the active repository's timeline and the users it follows,
-oldest first. Each message shows its type (\(lqpost\(rq, \(lqfollow\(rq or
-\(lqreply\(rq), inferred from the commit subject, and is prefixed with a
-sequential id (1-based, oldest first) that can be used later to reference the
-post.
+oldest first. Each message shows its type (\(lqpost\(rq, \(lqfollow\(rq,
+\(lqreply\(rq or \(lqrepost\(rq), inferred from the commit subject, and is
+prefixed with a sequential id (1-based, oldest first) that can be used later to
+reference the post.
 .PP
 Replies are threaded directly below the message they answer, indented by two
 spaces per nesting level (tunable with
@@ -120,6 +120,10 @@ Character used to render follows in the table (default
 Character used to render replies in the table (default
 .BR ⤷ ).
 .TP
+.BI "\-\-kind\-repost\-char " CHAR
+Character used to render reposts in the table (default
+.BR 🔁 ).
+.TP
 .BI "\-\-kind\-signed\-char " CHAR
 Character used to render signed messages in the table (default
 .BR ✹ ).
@@ -132,9 +136,10 @@ column (default
 .PP
 Signed posts are flagged in the table: the kind name becomes
 .BR post+signed ,
-.BR follow+signed
+.BR follow+signed ,
+.BR reply+signed
 or
-.BR reply+signed ,
+.BR repost+signed ,
 and the
 .B kind_char
 column shows the signed character followed by the kind character (e.g.
@@ -247,6 +252,33 @@ Sign the reply with a PQP signature (see
 .TP
 .BI "\-\-signer " KEY
 The PQP key ID or user ID to sign with.
+.SS repost
+Share a message shown by
+.BR "tl list" ,
+identified by its sequential id, on your own timeline. The commit subject is
+.BI "repost " ID " " TEXT
+where ID is the unique id of the shared message
+.RB ( sha3(repo_url):<commit> ).
+.PP
+The original message is encapsulated verbatim: its raw commit object (with its
+.B gpgsig
+signature header, if any) is copied into
+.B REPOST/<commit>/original
+inside the timeline and committed together with the repost subject, so the
+shared content and its signature stay verifiable.
+.B "tl verify"
+on a repost checks the signature of the encapsulated original.
+.TP
+.I ID
+The sequential id of the post to repost (from
+.BR "tl list" ).
+.TP
+.B \-\-sign
+Sign the repost itself with a PQP signature (see
+.BR post ).
+.TP
+.BI "\-\-signer " KEY
+The PQP key ID or user ID to sign with.
 .SS verify
 Verify the signature of a post shown by
 .BR "tl list" ,
@@ -255,6 +287,11 @@ identified by its sequential id. The commit's
 header is checked with the external
 .B pqp
 tool.
+For a repost, the verified content is the encapsulated original commit stored
+under
+.BR REPOST/<commit>/original :
+its signature is checked exactly as if the original message itself were being
+verified.
 When the author's public key is not available locally,
 .B tl
 looks for a
@@ -308,9 +345,11 @@ Print version information.
 .I $XDG_DATA_HOME/tl/repos/<name>/timeline
 The git repository for a named repository. Inside it, the
 .B FOLLOW/
-folder holds submodules of followed users and the
+folder holds submodules of followed users, the
 .B ATTACH/
-folder holds files attached to posts.
+folder holds files attached to posts, and the
+.B REPOST/
+folder holds the encapsulated original commit object of each repost.
 .TP
 .I $XDG_CONFIG_HOME/tl/tl.toml
 The configuration file: repositories, followed users, and aliases.
@@ -324,6 +363,14 @@ section configures the
 program path, the
 .B gpg
 program path used to verify OpenPGP-signed posts, and the default signing key.
+The
+.B [list]
+section tunes the table output (kind characters, colors, date format), and the
+.B [post] ,
+.B [reply]
+and
+.B [repost]
+sections enable signing by default.
 .SH ENVIRONMENT
 .B tl
 follows the XDG Base Directory Specification via the

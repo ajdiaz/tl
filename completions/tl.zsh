@@ -10,6 +10,7 @@ _tl() {
         'list:List posts from a repository timeline'
         'post:Publish a new post on your timeline'
         'reply:Reply to a post shown in the timeline'
+        'repost:Share a post on your own timeline'
         'reset:Discard dirty files in a repository timeline'
         'sync:Update your local timeline with new messages'
         'verify:Verify the signature of a post'
@@ -61,6 +62,7 @@ _tl() {
                         '--kind-post-char[Character used to render posts in the table]:char:' \
                         '--kind-follow-char[Character used to render follows in the table]:char:' \
                         '--kind-reply-char[Character used to render replies in the table]:char:' \
+                        '--kind-repost-char[Character used to render reposts in the table]:char:' \
                         '--kind-signed-char[Character used to render signed messages in the table]:char:' \
                         '--user-char[Character prefixed to the user name/id in the user column]:char:' \
                         '--reply-indent[Spaces to indent each reply nesting level]:N:' \
@@ -99,6 +101,13 @@ _tl() {
                         '--help[Print help information]' \
                         '1:id:' \
                         '2:message:'
+                    ;;
+                repost)
+                    _arguments \
+                        '--sign[Sign the repost with a PQP signature]' \
+                        '--signer[PQP key ID or user ID to sign with]:key:' \
+                        '--help[Print help information]' \
+                        '1:id:'
                     ;;
                 verify)
                     _arguments \

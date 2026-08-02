@@ -17,6 +17,9 @@
 //!
 //! ## Commands
 //!
+//! The available commands are `create`, `follow`, `git`, `info`, `list`,
+//! `post`, `reply`, `repost`, `reset`, `sync` and `verify`.
+//!
 //! ### `create`
 //!
 //! Creates a local timeline repository for the user. Both a pull (read) and a
@@ -83,23 +86,25 @@
 //!
 //! ### `list`
 //!
-//! Lists posts from the active repository's timeline and, unless `--user-only`
+//! Lists posts from the active repository's timeline and, unless `--no-follow`
 //! is given, from every timeline it follows. Posts are sorted oldest-first by
-//! default. Each message shows its type — `post`, `follow` or `reply` —
-//! inferred from the commit subject (a `follow <url>` subject is a follow, a
-//! `reply <id> <text>` subject is a reply).
+//! default. Each message shows its type — `post`, `follow`, `reply` or
+//! `repost` — inferred from the commit subject (a `follow <url>` subject is a
+//! follow, a `reply <id> <text>` subject is a reply, a `repost <id> <text>`
+//! subject is a repost).
 //!
 //! Every post is prefixed with a sequential id (1-based, oldest first, over
 //! the whole timeline including followed users). The ids are stable regardless
 //! of `--reverse` or `--limit`, so they can be passed to
-//! [`commands::list::find_by_id`] or the `reply` command to refer to a
-//! specific post.
+//! [`commands::list::find_by_id`], the `reply` command or the `repost` command
+//! to refer to a specific post.
 //!
 //! Replies are threaded directly below the message they answer. The
 //! `reply <sha3>:<commit>` link prefix is hidden from the output and used only
 //! to build the thread, so replies display just their text. A reply whose
 //! original message is not present in any local or followed timeline is
-//! dropped unless `--show-orphans` is given.
+//! dropped unless `--show-orphans` is given. Reposts are listed as ordinary
+//! roots and display the shared message text.
 //!
 //! ```text
 //! tl list --limit 20
@@ -107,7 +112,8 @@
 //!
 //! Options:
 //!
-//! * `--user-only` — only show posts from your own timeline.
+//! * `--no-follow` — only show posts from your own timeline, hiding followed
+//!   timelines and local "follow" commits.
 //! * `--reverse` — show newest posts first (the default is oldest first).
 //! * `--limit <N>` — show at most `N` posts.
 //! * `--date-format <FMT>` — `strftime`-style format for post dates; defaults
@@ -124,11 +130,12 @@
 //!   `repo` (pull URL), `message_id` and `parent`. Columns are padded to the
 //!   width of their widest value so the table aligns vertically.
 //! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
-//!   / `--kind-signed-char <C>` — the Unicode character used to render each
-//!   message kind in the table (the `kind_char` field). Defaults are `💬`,
-//!   `✚`, `⤷` and `✹` (signed); the `[list]` config values
-//!   `kind_post_char`, `kind_follow_char`, `kind_reply_char` and
-//!   `kind_signed_char` are used when the flags are absent.
+//!   / `--kind-repost-char <C>` / `--kind-signed-char <C>` — the Unicode
+//!   character used to render each message kind in the table (the `kind_char`
+//!   field). Defaults are `💬`, `✚`, `⤷`, `🔁` and `✹` (signed); the `[list]`
+//!   config values `kind_post_char`, `kind_follow_char`, `kind_reply_char`,
+//!   `kind_repost_char` and `kind_signed_char` are used when the flags are
+//!   absent.
 //! * `--user-char <C>` — the character prefixed to the user name/id in the
 //!   `user` column (default `@`). The `[list] user_char` config value is used
 //!   when the flag is absent.
@@ -208,6 +215,11 @@
 //! sequential id. The commit's `gpgsig` header is checked with the external
 //! `pqp` tool (see [`sign`] and the `[sign]` config section).
 //!
+//! For a repost, the verified content is the encapsulated original commit
+//! stored under `REPOST/<commit>/original` (see the `repost` command): its
+//! signature is checked exactly as if the original message itself were being
+//! verified.
+//!
 //! When the author's public key is not present locally, `tl` looks for a
 //! `PQPKEY` (or `PGPKEY` for OpenPGP signatures) file in the root of the
 //! author's timeline, imports it into the repository-owned keyring under the
@@ -240,6 +252,31 @@
 //! * `<ID>` — the sequential id of the post to reply to (from `tl list`).
 //! * `<MESSAGE>` — the reply content (the commit message, required).
 //! * `--attach <FILE>` — a file to attach to the reply; may be repeated.
+//!
+//! ### `repost`
+//!
+//! Shares a message shown in `tl list` on your own timeline, identified by its
+//! sequential id. The repost's commit subject is `repost <id> <text>`, where
+//! `<id>` is the unique id of the shared message (`sha3(repo_url):<commit>`).
+//!
+//! The original message is encapsulated verbatim: its raw commit object — with
+//! its `gpgsig` signature header, if any — is copied into
+//! `REPOST/<commit>/original` inside the timeline and committed together with
+//! the repost subject, so the shared content (and its signature) stays
+//! verifiable forever. `tl verify` on a repost checks the signature of the
+//! encapsulated original rather than the (possibly unsigned) repost commit.
+//!
+//! ```text
+//! tl repost 4
+//! ```
+//!
+//! Options:
+//!
+//! * `<ID>` — the sequential id of the post to repost (from `tl list`).
+//! * `--sign` — sign the repost itself with a post-quantum (PQP / ML-DSA)
+//!   signature, embedded as a `gpgsig` header.
+//! * `--signer <KEY>` — the PQP key ID or user ID to sign with (overrides the
+//!   `[sign] key` config value).
 //!
 //! ### `reset`
 //!
@@ -293,6 +330,7 @@
 //!   `regex_message_url`, `color_mention`, `regex_mention`
 //! * `[post]`: `sign`, `regex_mention`
 //! * `[reply]`: `sign`
+//! * `[repost]`: `sign`
 //! * `[sign]`: `program`, `key`, `gpg_program`
 //!
 //! ## Storage layout
@@ -307,7 +345,9 @@
 //!         └── timeline/        # the repository timeline (a git repository)
 //!             ├── FOLLOW/      # submodules of the users you follow
 //!             │   └── <sha3-url>/  # one folder per followed user
-//!             └── ATTACH/<post>/   # files attached to a post
+//!             ├── ATTACH/<post>/   # files attached to a post
+//!             └── REPOST/<commit>/ # encapsulated original of a repost
+//!                 └── original    # the raw shared commit object
 //! ```
 //!
 //! ## Format
@@ -315,10 +355,14 @@
 //! * User identity: SHA3-256 hex digest of the repository pull URL (64 chars).
 //! * Repository names are human-friendly aliases for the user id.
 //! * Message kinds: a commit subject starting with `follow ` is a [`git::PostKind::Follow`],
-//!   a `reply <id> <text>` subject is a [`git::PostKind::Reply`], and anything
+//!   a `reply <id> <text>` subject is a [`git::PostKind::Reply`], a
+//!   `repost <id> <text>` subject is a [`git::PostKind::Repost`], and anything
 //!   else is a [`git::PostKind::Post`].
 //! * Unique message ids: `sha3(repo_url):<commit>` — see [`git::message_id`].
-//!   Replies reference their parent by this id in the commit subject.
+//!   Replies and reposts reference their original message by this id in the
+//!   commit subject.
+//! * Repost encapsulation: `REPOST/<commit>/original` stores the raw commit
+//!   object of the shared message, so its signature stays verifiable.
 //! * Git log format for posts: `%H\x1f%an\x1f%aI\x1f%s` (commit, author, ISO
 //!   8601 date, subject).
 //!

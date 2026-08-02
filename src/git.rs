@@ -23,8 +23,9 @@
 //!   `git hash-object -t commit` / `git update-ref` — build a signed commit
 //!   object by hand so a post's signature is embedded as a `gpgsig` header.
 
+use std::collections::HashMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 
@@ -33,6 +34,9 @@ use thiserror::Error;
 
 /// The prefix marking a commit subject as a reply.
 pub const REPLY_PREFIX: &str = "reply ";
+
+/// The prefix marking a commit subject as a repost.
+pub const REPOST_PREFIX: &str = "repost ";
 
 /// The separator between the repo id and the commit id inside a message id.
 pub const MSG_ID_SEP: char = ':';
@@ -46,14 +50,17 @@ pub enum PostKind {
     Follow,
     /// A reply to another post (commit subject starts with `reply <id>`).
     Reply,
+    /// A repost of another message (commit subject starts with `repost <id>`).
+    Repost,
 }
 
 impl PostKind {
     /// Infer the message kind from its commit subject.
     ///
-    /// Follows are committed with a subject of the form `follow <url>` and
-    /// replies with `reply <id> <text>`, so any subject starting with those
-    /// prefixes gets the matching kind; everything else is a post.
+    /// Follows are committed with a subject of the form `follow <url>`, replies
+    /// with `reply <id> <text>` and reposts with `repost <id> <text>`, so any
+    /// subject starting with those prefixes gets the matching kind; everything
+    /// else is a post.
     ///
     /// # Arguments
     ///
@@ -67,6 +74,8 @@ impl PostKind {
             PostKind::Follow
         } else if message.starts_with(REPLY_PREFIX) {
             PostKind::Reply
+        } else if message.starts_with(REPOST_PREFIX) {
+            PostKind::Repost
         } else {
             PostKind::Post
         }
@@ -79,6 +88,7 @@ impl fmt::Display for PostKind {
             PostKind::Post => write!(f, "post"),
             PostKind::Follow => write!(f, "follow"),
             PostKind::Reply => write!(f, "reply"),
+            PostKind::Repost => write!(f, "repost"),
         }
     }
 }
@@ -141,6 +151,65 @@ pub fn reply_text(subject: &str) -> Option<&str> {
         // `reply <id>` with no text: the whole subject is the link prefix.
         None => Some(""),
     }
+}
+
+/// Extract the id of the message a repost shares, from a repost subject.
+///
+/// A repost subject has the form `repost <id> <text>`; the id is the first
+/// whitespace-separated token after the `repost ` prefix.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The shared message id, or `None` when the subject is not a repost.
+pub fn repost_parent_id(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(REPOST_PREFIX)?;
+    rest.split_whitespace().next()
+}
+
+/// Extract the visible text of a repost, without the `repost <id>` link prefix.
+///
+/// A repost subject has the form `repost <id> <text>`. The link part (`<id>`,
+/// the `sha3:<commit>` reference to the original message) is only used to
+/// reference the original, so this returns everything after it for display.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The repost text, or `None` when the subject is not a repost.
+pub fn repost_text(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(REPOST_PREFIX)?;
+    if rest.is_empty() {
+        return None;
+    }
+    match rest.find(char::is_whitespace) {
+        Some(id_end) => Some(rest[id_end..].trim()),
+        // `repost <id>` with no text: the whole subject is the link prefix.
+        None => Some(""),
+    }
+}
+
+/// Extract the id of the message a reply or repost references, if any.
+///
+/// Handles both the `reply <id>` and `repost <id>` subject prefixes, returning
+/// the shared/replied-to message id.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The referenced message id, or `None` when the subject is neither a reply
+/// nor a repost.
+pub fn parent_id(subject: &str) -> Option<&str> {
+    reply_parent_id(subject).or_else(|| repost_parent_id(subject))
 }
 
 /// Header name used to embed a message signature in a commit object.
@@ -260,14 +329,17 @@ impl Commit {
     ///
     /// For replies the `reply <id>` link prefix (the `sha3:<commit>` parent
     /// reference) is hidden — it is only used to build the thread — so this
-    /// returns just the reply text. For every other kind the full subject is
-    /// returned.
+    /// returns just the reply text. Likewise, reposts hide the `repost <id>`
+    /// reference to the original and show only the shared text. For every other
+    /// kind the full subject is returned.
     ///
     /// # Returns
     ///
     /// The display text of the message.
     pub fn display_message(&self) -> &str {
-        reply_text(&self.message).unwrap_or(&self.message)
+        reply_text(&self.message)
+            .or_else(|| repost_text(&self.message))
+            .unwrap_or(&self.message)
     }
 }
 
@@ -324,6 +396,14 @@ pub trait Git {
 
     /// Read the raw content of a commit object by hash.
     fn cat_commit(&self, dir: &Path, hash: &str) -> Result<Vec<u8>, GitError>;
+
+    /// Read a blob object from the repository, addressed as `rev:path`.
+    ///
+    /// The spec follows the `git cat-file` object syntax, e.g.
+    /// `<commit>:<path>` resolves the blob at `<path>` inside `<commit>`'s
+    /// tree. Used to read files committed inside a timeline, such as the
+    /// encapsulated original of a repost.
+    fn cat_file(&self, dir: &Path, spec: &str) -> Result<Vec<u8>, GitError>;
 
     /// Write a commit object from raw content and return its hash.
     fn write_commit(&self, dir: &Path, content: &[u8]) -> Result<String, GitError>;
@@ -548,6 +628,10 @@ impl Git for SystemGit {
             .map(|o| o.stdout)
     }
 
+    fn cat_file(&self, dir: &Path, spec: &str) -> Result<Vec<u8>, GitError> {
+        self.run(dir, &["cat-file", "blob", spec]).map(|o| o.stdout)
+    }
+
     fn write_commit(&self, dir: &Path, content: &[u8]) -> Result<String, GitError> {
         let out = self.run_stdin(
             dir,
@@ -728,7 +812,9 @@ fn parse_batch_signed(output: &[u8]) -> std::collections::HashSet<String> {
 pub struct MockGit {
     calls: Arc<Mutex<Vec<String>>>,
     commits: Arc<Mutex<Vec<Commit>>>,
+    dir_commits: Arc<Mutex<HashMap<PathBuf, Vec<Commit>>>>,
     remote_has_head: Arc<Mutex<bool>>,
+    cat_file_bytes: Arc<Mutex<Vec<u8>>>,
 }
 
 impl Default for MockGit {
@@ -737,7 +823,9 @@ impl Default for MockGit {
         Self {
             calls: Arc::new(Mutex::new(Vec::new())),
             commits: Arc::new(Mutex::new(Vec::new())),
+            dir_commits: Arc::new(Mutex::new(HashMap::new())),
             remote_has_head: Arc::new(Mutex::new(true)),
+            cat_file_bytes: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -760,6 +848,36 @@ impl MockGit {
         let this = Self::new();
         *this.remote_has_head.lock().unwrap() = value;
         this
+    }
+
+    /// Seed the bytes returned by [`Git::cat_file`] (e.g. an encapsulated
+    /// original commit object).
+    pub fn with_cat_file(bytes: Vec<u8>) -> Self {
+        let this = Self::new();
+        *this.cat_file_bytes.lock().unwrap() = bytes;
+        this
+    }
+
+    /// Seed the commits returned by [`Git::log`] for one specific directory
+    /// (e.g. a followed submodule), overriding the shared commit list.
+    ///
+    /// Paths that are not present in this map fall back to the shared list set
+    /// by [`MockGit::with_commits`].
+    pub fn with_commits_in(dir: &Path, commits: Vec<Commit>) -> Self {
+        let this = Self::new();
+        this.dir_commits
+            .lock()
+            .unwrap()
+            .insert(dir.to_path_buf(), commits);
+        this
+    }
+
+    /// Replace the commits returned by [`Git::log`] on an existing mock.
+    ///
+    /// Useful to combine several canned behaviours on one instance, e.g.
+    /// commits plus [`MockGit::with_cat_file`] bytes.
+    pub fn set_commits(&mut self, commits: Vec<Commit>) {
+        *self.commits.lock().unwrap() = commits;
     }
 
     /// The list of recorded method invocations, e.g. `"init:/tmp/x"`.
@@ -854,6 +972,14 @@ impl Git for MockGit {
         Ok(format!("tree {hash}\n\npayload").into_bytes())
     }
 
+    fn cat_file(&self, dir: &Path, spec: &str) -> Result<Vec<u8>, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("cat_file:{}:{spec}", dir.display()));
+        Ok(self.cat_file_bytes.lock().unwrap().clone())
+    }
+
     fn write_commit(&self, dir: &Path, content: &[u8]) -> Result<String, GitError> {
         self.calls.lock().unwrap().push(format!(
             "write_commit:{}:{}",
@@ -887,7 +1013,10 @@ impl Git for MockGit {
         Ok(())
     }
 
-    fn log(&self, _dir: &Path) -> Result<Vec<Commit>, GitError> {
+    fn log(&self, dir: &Path) -> Result<Vec<Commit>, GitError> {
+        if let Some(commits) = self.dir_commits.lock().unwrap().get(dir) {
+            return Ok(commits.clone());
+        }
         Ok(self.commits.lock().unwrap().clone())
     }
 
@@ -983,6 +1112,10 @@ mod tests {
             PostKind::from_message("reply abc123:def456 nice point"),
             PostKind::Reply
         );
+        assert_eq!(
+            PostKind::from_message("repost abc123:def456 nice point"),
+            PostKind::Repost
+        );
         assert_eq!(PostKind::from_message("hello world"), PostKind::Post);
         assert_eq!(PostKind::from_message("followme"), PostKind::Post);
         assert_eq!(PostKind::from_message(""), PostKind::Post);
@@ -1021,6 +1154,7 @@ mod tests {
         assert_eq!(PostKind::Post.to_string(), "post");
         assert_eq!(PostKind::Follow.to_string(), "follow");
         assert_eq!(PostKind::Reply.to_string(), "reply");
+        assert_eq!(PostKind::Repost.to_string(), "repost");
     }
 
     #[test]
@@ -1058,6 +1192,32 @@ mod tests {
     }
 
     #[test]
+    fn repost_helpers_parse_subject() {
+        let id = message_id("https://example.com/a.git", "abc123");
+        let subject = format!("{REPOST_PREFIX}{id} shared this");
+        assert_eq!(repost_parent_id(&subject), Some(id.as_str()));
+        assert_eq!(repost_text(&subject), Some("shared this"));
+        assert_eq!(repost_parent_id("hello world"), None);
+        assert_eq!(repost_text("hello world"), None);
+        assert_eq!(repost_parent_id("repost "), None);
+        assert_eq!(repost_text(&format!("{REPOST_PREFIX}{id}")), Some(""));
+    }
+
+    #[test]
+    fn parent_id_covers_replies_and_reposts() {
+        let id = message_id("https://example.com/a.git", "abc123");
+        assert_eq!(
+            parent_id(&format!("{REPLY_PREFIX}{id} good point")),
+            Some(id.as_str())
+        );
+        assert_eq!(
+            parent_id(&format!("{REPOST_PREFIX}{id} shared")),
+            Some(id.as_str())
+        );
+        assert_eq!(parent_id("hello world"), None);
+    }
+
+    #[test]
     fn display_message_hides_reply_link() {
         let id = message_id("https://example.com/a.git", "abc123");
         let reply = Commit {
@@ -1074,8 +1234,16 @@ mod tests {
             message: "a normal post".into(),
             signed: false,
         };
+        let repost = Commit {
+            hash: "h4".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: format!("{REPOST_PREFIX}{id} boosted this"),
+            signed: false,
+        };
         assert_eq!(reply.display_message(), "nice one");
         assert_eq!(post.display_message(), "a normal post");
+        assert_eq!(repost.display_message(), "boosted this");
     }
 
     #[test]
