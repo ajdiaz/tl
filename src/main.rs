@@ -85,6 +85,8 @@ enum Command {
     Info,
     /// List posts from your timeline and the users you follow.
     List(Box<ListArgs>),
+    /// Send an encrypted direct message to a followed user.
+    Message(MessageArgs),
     /// Publish a new post on your timeline.
     Post(PostArgs),
     /// Reply to a post shown in the timeline.
@@ -164,6 +166,9 @@ struct ListArgs {
     /// Character used to render reposts in the table.
     #[arg(long)]
     kind_repost_char: Option<char>,
+    /// Character used to render direct messages in the table.
+    #[arg(long)]
+    kind_message_char: Option<char>,
     /// Character used to render signed messages in the table.
     #[arg(long)]
     kind_signed_char: Option<char>,
@@ -258,6 +263,16 @@ struct RepostArgs {
     /// PQP key ID or user ID to sign with.
     #[arg(long)]
     signer: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct MessageArgs {
+    /// Recipient: the display alias, the SHA3 user id, or the pull URL of a
+    /// followed user. The message is encrypted with the recipient's public key
+    /// and committed on a branch named with their SHA3 user id.
+    recipient: String,
+    /// The message text to encrypt and send.
+    message: String,
 }
 
 #[derive(Debug, Args)]
@@ -485,6 +500,11 @@ fn run() -> Result<ExitCode> {
             commands::repost::run(&git, &paths, &config, &repo, options)?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Message(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::message::run(&git, &paths, &config, &repo, &args.recipient, &args.message)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Reset => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             commands::reset::run(&git, &paths, &repo)?;
@@ -549,6 +569,7 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
         args.kind_follow_char.or(config.list.kind_follow_char),
         args.kind_reply_char.or(config.list.kind_reply_char),
         args.kind_repost_char.or(config.list.kind_repost_char),
+        args.kind_message_char.or(config.kind_message_char()),
         args.kind_signed_char.or(config.list.kind_signed_char),
         args.user_char.or(config.list.user_char),
     )

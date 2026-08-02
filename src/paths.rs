@@ -121,6 +121,27 @@ impl Paths {
     pub fn keyring(&self) -> PathBuf {
         self.data_root.join("keyring")
     }
+
+    /// The tl-owned directory holding the user's own private keys.
+    ///
+    /// Direct messages are decrypted with the user's secret key, which the user
+    /// must import here manually (never via `tl` and never into a timeline).
+    /// The directory is separated from [`Paths::keyring`] so the public keys
+    /// imported by `tl verify` and the user's secret keys never share a store.
+    ///
+    /// # Arguments
+    ///
+    /// * `format` — the signature/encryption format whose keyring to address.
+    ///
+    /// # Returns
+    ///
+    /// The private keyring directory for the given format, under the data root.
+    pub fn private_keyring(&self, format: crate::keyring::SigFormat) -> PathBuf {
+        match format {
+            crate::keyring::SigFormat::Pgp => self.keyring().join("private").join("gpg"),
+            crate::keyring::SigFormat::Pqp => self.keyring().join("private").join("pqp"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +169,14 @@ mod tests {
                 .join("FOLLOW")
         );
         assert_eq!(paths.keyring(), data.join("keyring"));
+        assert_eq!(
+            paths.private_keyring(crate::keyring::SigFormat::Pgp),
+            data.join("keyring").join("private").join("gpg")
+        );
+        assert_eq!(
+            paths.private_keyring(crate::keyring::SigFormat::Pqp),
+            data.join("keyring").join("private").join("pqp")
+        );
     }
 
     #[test]

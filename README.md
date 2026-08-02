@@ -33,9 +33,12 @@ Specification:
 
 ```text
 $XDG_DATA_HOME/tl/
-├── keyring/              # public keys imported from followed timelines
-│   ├── gpg/              #   OpenPGP keys (GNUPGHOME for `gpg`)
-│   └── pqp/              #   post-quantum keys (keyring-path for `pqp`)
+├── keyring/              # keys managed by tl
+│   ├── gpg/              #   public OpenPGP keys imported from followed timelines
+│   ├── pqp/              #   public post-quantum keys (keyring-path for `pqp`)
+│   └── private/          #   private keys imported by YOU (never in a repo)
+│       ├── gpg/          #       OpenPGP private keyring
+│       └── pqp/          #       post-quantum private keyring
 └── repos/
     └── <name>/              # one folder per repository
         └── timeline/        # the repository timeline (a git repository)
@@ -48,6 +51,11 @@ $XDG_DATA_HOME/tl/
 $XDG_CONFIG_HOME/tl/
 └── tl.toml                  # repositories, followed users, and aliases
 ```
+
+Direct messages live on git **branches**, never in the mainline commits: your
+timeline keeps one `refs/heads/<sha3-of-user>` branch per followed user (the
+messages you sent them), and each followed timeline keeps a
+`refs/heads/<your-sha3>` branch with the messages they addressed to you.
 
 ## 🔧 Usage
 
@@ -143,6 +151,32 @@ into `REPOST/<commit>/original` inside your timeline, so the shared content and
 its signature stay verifiable forever. `tl verify` on a repost checks the
 encapsulated original, not the (possibly unsigned) repost commit.
 
+### 🔒 Send an encrypted message
+
+Send a private, end-to-end encrypted message to anyone you follow — no
+plaintext ever touches the mainline of a timeline:
+
+```console
+$ tl message bob "did you see the announcement?"
+encrypted message sent to `bob` on branch `3f9a2c07`
+```
+
+`tl` encrypts your text with the recipient's public key — published as a
+`PQPKEY` (post-quantum) or `PGPKEY` (OpenPGP) file in the root of their
+timeline — and commits the ciphertext to a branch named with the recipient's
+SHA3 id inside your own timeline:
+
+```console
+$ tl git log --format=%s refs/heads/3f9a2c07...
+message c52f5b08... Q0lQSEVSRUQ=
+```
+
+The branch is delivered by `tl sync`. Recipients are named by alias, SHA3 id,
+or pull URL. You cannot message someone you don't follow, and sending fails if
+the recipient publishes no public key. Secret keys never live in a repository:
+import your private key into the `keyring/private/` folder by hand (see the
+storage layout above) to be able to read messages addressed to you.
+
 ### 🛡️ Sign and verify posts
 
 Sign any post with a **post-quantum signature** (ML-DSA / Dilithium) using the
@@ -206,9 +240,13 @@ $ tl sync
 timeline is up to date
 ```
 
-`sync` pulls new commits from your own pull URL into your local timeline and
-then runs `git submodule update --init --remote` to fetch the newest messages
-from every user you follow. Run it anytime you want to catch up.
+`sync` pulls new commits from your own pull URL into your local timeline, runs
+`git submodule update --init --remote` to fetch the newest messages from every
+user you follow, and finally **exchanges direct messages**: it fetches the
+branch named with your own SHA3 id from each followed timeline (picking up the
+messages addressed to you) and pushes the branch named with each followed
+user's SHA3 id (delivering your replies to them). Run it anytime you want to
+catch up.
 
 ### ℹ️ Inspect a timeline
 
@@ -239,21 +277,28 @@ $ tl list
 
 Every column is padded to the width of its widest value, so the fields line up
 vertically. The kind is shown as a single Unicode character: `💬` for posts,
-`✚` for follows, `⤷` for replies and `🔁` for reposts. Override them with
-`--kind-post-char`, `--kind-follow-char`, `--kind-reply-char` and
-`--kind-repost-char` (or the matching `[list]` config values), or show the kind
-name with `--fields id,date,user,kind,message`.
+`✚` for follows, `⤷` for replies, `🔁` for reposts and `✉` for direct
+messages. Override them with `--kind-post-char`, `--kind-follow-char`,
+`--kind-reply-char`, `--kind-repost-char` and `--kind-message-char` (or the
+matching `[list]` config values), or show the kind name with
+`--fields id,date,user,kind,message`.
 
 **Signed posts are flagged**: the kind column shows `✹` (configurable
 with `--kind-signed-char`, color with `--color-signed-char`) followed by the
 kind character, e.g. `✹💬` for a signed post — so you never lose the kind.
-The kind name becomes `post+signed`, `follow+signed`, `reply+signed` or
-`repost+signed`. Run `tl verify <ID>` to check a signature.
+The kind name becomes `post+signed`, `follow+signed`, `reply+signed`,
+`repost+signed` or `message+signed`. Run `tl verify <ID>` to check a signature.
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
-`reply`, a `repost <id> <text>` commit is a `repost`, everything else is a
-`post`.
+`reply`, a `repost <id> <text>` commit is a `repost`, a
+`message <id> <payload>` commit is a `message`, everything else is a `post`.
+
+**Direct messages show up in the list too**: the messages you sent live on the
+recipient's branch of your own timeline, and the messages you received live on
+the branch named with your id inside the sender's timeline. Received messages
+are decrypted for display when your private key is available in
+`keyring/private/`; otherwise the base64 ciphertext is shown as-is.
 
 Every post is prefixed with a **sequential id** (1-based, oldest first over
 the whole timeline by default). Ids stay stable no matter the `--limit` or
@@ -291,6 +336,7 @@ Options:
 | `--kind-follow-char <C>` | Character used to render follows in the table.        |
 | `--kind-reply-char <C>` | Character used to render replies in the table.        |
 | `--kind-repost-char <C>` | Character used to render reposts in the table.       |
+| `--kind-message-char <C>` | Character used to render direct messages in the table. |
 | `--kind-signed-char <C>` | Character used to render signed messages in the table. |
 | `--user-char <C>`      | Character prefixed to the user name/id in the user column (default `@`). |
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
@@ -385,6 +431,7 @@ push_url = "git@example.com:alice/work.git"
 [list]
 date_format = "%Y-%m-%d %H:%M:%S"
 kind_repost_char = "🔁"
+kind_message_char = "✉"
 
 [repost]
 sign = false

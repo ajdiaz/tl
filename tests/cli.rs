@@ -1916,3 +1916,329 @@ fn data_dir_in_config_overrides_xdg() {
         "XDG path was used instead of config data_dir"
     );
 }
+
+#[test]
+fn message_sends_encrypted_commit_on_recipient_branch() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // Bob's remote publishes his PQPKEY at the root of his timeline, so the
+    // followed submodule exposes it to `tl message`.
+    let bob_remote = make_remote_remote(dir.path(), "bob-remote", "hello from bob");
+    std::fs::write(bob_remote.join("PQPKEY"), b"pubkey").expect("write key");
+    git(&bob_remote, &["add", "PQPKEY"]);
+    git(&bob_remote, &["commit", "-m", "publish key"]);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(
+        &data,
+        &config,
+        &["follow", &bob_remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // The recipient id is the name of the FOLLOW submodule folder.
+    let timeline = default_timeline(&data);
+    let follow_dir = timeline.join("FOLLOW");
+    let bob_id = std::fs::read_dir(&follow_dir)
+        .expect("read FOLLOW")
+        .next()
+        .expect("one follow")
+        .expect("entry")
+        .file_name()
+        .into_string()
+        .expect("utf8");
+
+    // A fake `pqp` binary: encryption writes `CIPHERED` to the `--output` file.
+    let fake_bin = dir.path().join("pqp");
+    std::fs::write(
+        &fake_bin,
+        "#!/bin/sh\n\
+         out=\"\"\n\
+         prev=\"\"\n\
+         for a in \"$@\"; do\n\
+           if [ \"$prev\" = \"--output\" ]; then out=\"$a\"; fi\n\
+           prev=\"$a\"\n\
+         done\n\
+         printf '%s' 'CIPHERED' > \"$out\"\n\
+         exit 0\n",
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+
+    // Point [sign] program at the fake binary (PQPKEY selects the pqp backend).
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[repos.default.following]\n{bob_id} = \"{bob}\"\n\n[repos.default.aliases]\n{bob_id} = \"bob\"\n\n[sign]\nprogram = \"{fake}\"\n",
+            bob = bob_remote.to_string_lossy(),
+            fake = fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    let out = ok(&data, &config, &["message", &bob_id, "secret hello"]);
+    assert!(
+        out.contains("encrypted message sent"),
+        "message was:\n{out}"
+    );
+
+    // The encrypted payload lives on the recipient's branch (base64 of
+    // `CIPHERED`), never on HEAD.
+    let subject = git(
+        &timeline,
+        &["log", "--format=%s", "-1", &format!("refs/heads/{bob_id}")],
+    );
+    assert!(
+        subject.contains(&format!("message {bob_id} Q0lQSEVSRUQ=")),
+        "subject:\n{subject}"
+    );
+    let head = git(&timeline, &["log", "--format=%s", "HEAD"]);
+    assert!(!head.contains("secret hello"), "HEAD:\n{head}");
+}
+
+#[test]
+fn message_requires_recipient_public_key() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // Bob publishes no key file at all.
+    let bob_remote = make_remote_remote(dir.path(), "bob-remote", "hello from bob");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(
+        &data,
+        &config,
+        &["follow", &bob_remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    let timeline = default_timeline(&data);
+    let bob_id = std::fs::read_dir(timeline.join("FOLLOW"))
+        .expect("read FOLLOW")
+        .next()
+        .expect("one follow")
+        .expect("entry")
+        .file_name()
+        .into_string()
+        .expect("utf8");
+
+    let out = tl(&data, &config, &["message", &bob_id, "secret"]);
+    assert!(!out.status.success(), "message should fail without a key");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("no public key"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn message_rejects_unfollowed_recipient() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let out = tl(&data, &config, &["message", "stranger", "hi"]);
+    assert!(!out.status.success(), "message should reject strangers");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("not a followed user"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn message_requires_timeline() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    let out = tl(&data, &config, &["message", "x", "hi"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("tl create"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn list_decrypts_received_message_from_followed_timeline() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let bob_remote = make_remote_remote(dir.path(), "bob-remote", "hello from bob");
+    let alice_remote = make_remote_remote(dir.path(), "alice-remote", "alice remote post");
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--pull-url",
+            &alice_remote.to_string_lossy(),
+            "--push-url",
+            &alice_remote.to_string_lossy(),
+        ],
+    );
+    ok(
+        &data,
+        &config,
+        &["follow", &bob_remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // Our own user id is the branch name bob addresses messages to.
+    let info = ok(&data, &config, &["info"]);
+    let me_id = info
+        .lines()
+        .find_map(|l| l.strip_prefix("id:").map(str::trim))
+        .expect("info id")
+        .to_string();
+
+    // Bob publishes a message addressed to us on the branch named with our id.
+    let empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    let subject = format!("message {me_id} Q0lQSEVSRUQ=");
+    let commit = git(&bob_remote, &["commit-tree", empty_tree, "-m", &subject]);
+    git(&bob_remote, &["branch", &me_id, commit.trim()]);
+
+    // Fetch that branch into the followed submodule, as `tl sync` would.
+    let timeline = default_timeline(&data);
+    let bob_id = std::fs::read_dir(timeline.join("FOLLOW"))
+        .expect("read FOLLOW")
+        .next()
+        .expect("one follow")
+        .expect("entry")
+        .file_name()
+        .into_string()
+        .expect("utf8");
+    let sub = timeline.join("FOLLOW").join(&bob_id);
+    git(
+        &sub,
+        &[
+            "fetch",
+            &bob_remote.to_string_lossy(),
+            &format!("refs/heads/{me_id}:refs/heads/{me_id}"),
+        ],
+    );
+
+    // A fake gpg binary that "decrypts" anything to `PLAIN`, plus a populated
+    // private keyring so `tl list` attempts the decryption.
+    let fake_gpg = dir.path().join("gpg");
+    std::fs::write(
+        &fake_gpg,
+        "#!/bin/sh\ncase \" $* \" in\n  *\" --decrypt \"*)\n    printf '%s' 'PLAIN'\n    exit 0 ;;\nesac\nprintf '%s' 'CIPHERED'\nexit 0\n",
+    )
+    .expect("write fake gpg");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_gpg, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let private = data.join("keyring").join("private").join("gpg");
+    std::fs::create_dir_all(&private).expect("mkdir");
+    std::fs::write(private.join("secret"), b"key").expect("write key");
+
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"{pull}\"\npush_url = \"{push}\"\n\n[repos.default.following]\n{bob_id} = \"{bob}\"\n\n[repos.default.aliases]\n{bob_id} = \"bob\"\n\n[sign]\ngpg_program = \"{gpg}\"\n",
+            pull = alice_remote.to_string_lossy(),
+            push = alice_remote.to_string_lossy(),
+            bob = bob_remote.to_string_lossy(),
+            gpg = fake_gpg.display()
+        ),
+    )
+    .expect("write config");
+
+    let list = ok(&data, &config, &["list", "--fields", "kind,message"]);
+    assert!(list.contains("message"), "list was:\n{list}");
+    assert!(list.contains("PLAIN"), "list was:\n{list}");
+}
+
+#[test]
+fn list_shows_sent_message_ciphertext() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let bob_remote = make_remote_remote(dir.path(), "bob-remote", "hello from bob");
+    std::fs::write(bob_remote.join("PQPKEY"), b"pubkey").expect("write key");
+    git(&bob_remote, &["add", "PQPKEY"]);
+    git(&bob_remote, &["commit", "-m", "publish key"]);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(
+        &data,
+        &config,
+        &["follow", &bob_remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    let timeline = default_timeline(&data);
+    let bob_id = std::fs::read_dir(timeline.join("FOLLOW"))
+        .expect("read FOLLOW")
+        .next()
+        .expect("one follow")
+        .expect("entry")
+        .file_name()
+        .into_string()
+        .expect("utf8");
+
+    let fake_bin = dir.path().join("pqp");
+    std::fs::write(
+        &fake_bin,
+        "#!/bin/sh\n\
+         out=\"\"\n\
+         prev=\"\"\n\
+         for a in \"$@\"; do\n\
+           if [ \"$prev\" = \"--output\" ]; then out=\"$a\"; fi\n\
+           prev=\"$a\"\n\
+         done\n\
+         printf '%s' 'CIPHERED' > \"$out\"\n\
+         exit 0\n",
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[repos.default.following]\n{bob_id} = \"{bob}\"\n\n[repos.default.aliases]\n{bob_id} = \"bob\"\n\n[sign]\nprogram = \"{fake}\"\n",
+            bob = bob_remote.to_string_lossy(),
+            fake = fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    ok(&data, &config, &["message", &bob_id, "secret hello"]);
+
+    // We sent it, so we cannot decrypt it: the list shows the ciphertext.
+    let list = ok(&data, &config, &["list", "--fields", "message"]);
+    assert!(list.contains("Q0lQSEVSRUQ="), "list was:\n{list}");
+}

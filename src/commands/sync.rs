@@ -1,14 +1,19 @@
 //! The `sync` command: update your local timeline with new messages.
 //!
-//! Sync performs two operations:
+//! Sync performs three operations:
 //!
 //! 1. It pulls new commits from your own pull URL into the local timeline
 //!    repository, so posts published elsewhere are mirrored locally.
 //! 2. It runs `git submodule update --init --remote`, fetching the newest
 //!    commits from every timeline you follow.
+//! 3. It exchanges direct messages: every followed user's message branch (the
+//!    branch named with your user id) is fetched from their timeline into the
+//!    local submodule, and every local message branch is pushed to your push
+//!    URL so the recipients can pull them.
 //!
 //! The pull is skipped gracefully when the remote does not yet have any
-//! commits.
+//! commits; message-branch failures are warnings, since not every followed
+//! timeline may carry a message branch.
 
 use anyhow::{bail, Context, Result};
 
@@ -53,6 +58,20 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str) -> Result<
 
     git.submodule_update(&timeline)
         .context("cannot update followed submodules")?;
+
+    // Receive direct messages: fetch the branch named with our user id from
+    // every followed timeline. Deliver ours: push every local message branch
+    // (one per followed user) to our push URL.
+    let local_id = crate::ids::user_id(&repo_cfg.pull_url);
+    for (id, url) in &repo_cfg.following {
+        let dir = paths.follow(repo).join(id);
+        if let Err(err) = git.fetch_branch(&dir, url, &local_id) {
+            eprintln!("warning: cannot fetch messages from `{url}`: {err:#}");
+        }
+        if let Err(err) = git.push_branch(&timeline, pull_url, id) {
+            eprintln!("warning: cannot deliver messages to `{url}`: {err:#}");
+        }
+    }
     eprintln!("timeline is up to date");
     Ok(())
 }
@@ -114,6 +133,45 @@ mod tests {
                 "remote_has_head:https://empty.git".to_string(),
                 format!("submodule_update:{}", paths.timeline("main").display()),
             ]
+        );
+    }
+
+    #[test]
+    fn sync_exchanges_message_branches_with_followed_users() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let follow_url = "https://example.com/bob.git";
+        let bob_id = crate::ids::user_id(follow_url);
+        std::fs::create_dir_all(paths.follow("main").join(&bob_id)).expect("mkdir");
+        let mut config = Config::default();
+        config
+            .add_repo("main", "https://example.com/me.git", "u")
+            .expect("add");
+        config
+            .repo_mut("main")
+            .expect("repo")
+            .add_following(&bob_id, follow_url);
+
+        let git = MockGit::new();
+        run(&git, &paths, &config, "main").expect("run");
+
+        let timeline = paths.timeline("main");
+        let follow_dir = paths.follow("main").join(&bob_id);
+        let me_id = crate::ids::user_id("https://example.com/me.git");
+        let calls = git.calls();
+        assert!(
+            calls.contains(&format!(
+                "fetch_branch:{}:https://example.com/bob.git:{me_id}",
+                follow_dir.display()
+            )),
+            "calls:\n{calls:?}"
+        );
+        assert!(
+            calls.contains(&format!(
+                "push_branch:{}:https://example.com/me.git:{bob_id}",
+                timeline.display()
+            )),
+            "calls:\n{calls:?}"
         );
     }
 
@@ -246,6 +304,44 @@ mod tests {
             }
             fn remote_has_head(&self, _u: &str) -> Result<bool, crate::git::GitError> {
                 Ok(true)
+            }
+            fn rev_parse(
+                &self,
+                _p: &std::path::Path,
+                _r: &str,
+            ) -> Result<Option<String>, crate::git::GitError> {
+                Ok(None)
+            }
+            fn update_ref_branch(
+                &self,
+                _p: &std::path::Path,
+                _b: &str,
+                _h: &str,
+            ) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
+            fn log_branch(
+                &self,
+                _p: &std::path::Path,
+                _b: &str,
+            ) -> Result<Vec<crate::git::Commit>, crate::git::GitError> {
+                Ok(vec![])
+            }
+            fn fetch_branch(
+                &self,
+                _p: &std::path::Path,
+                _u: &str,
+                _b: &str,
+            ) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
+            fn push_branch(
+                &self,
+                _p: &std::path::Path,
+                _u: &str,
+                _b: &str,
+            ) -> Result<(), crate::git::GitError> {
+                Ok(())
             }
         }
 

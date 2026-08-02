@@ -38,6 +38,9 @@ pub const REPLY_PREFIX: &str = "reply ";
 /// The prefix marking a commit subject as a repost.
 pub const REPOST_PREFIX: &str = "repost ";
 
+/// The prefix marking a commit subject as a direct message.
+pub const MESSAGE_PREFIX: &str = "message ";
+
 /// The separator between the repo id and the commit id inside a message id.
 pub const MSG_ID_SEP: char = ':';
 
@@ -52,15 +55,19 @@ pub enum PostKind {
     Reply,
     /// A repost of another message (commit subject starts with `repost <id>`).
     Repost,
+    /// A direct message to a followed user (commit subject starts with
+    /// `message <recipient-id>` and lives on a per-recipient branch).
+    Message,
 }
 
 impl PostKind {
     /// Infer the message kind from its commit subject.
     ///
     /// Follows are committed with a subject of the form `follow <url>`, replies
-    /// with `reply <id> <text>` and reposts with `repost <id> <text>`, so any
-    /// subject starting with those prefixes gets the matching kind; everything
-    /// else is a post.
+    /// with `reply <id> <text>`, reposts with `repost <id> <text>` and direct
+    /// messages with `message <recipient-id> <ciphertext>`, so any subject
+    /// starting with those prefixes gets the matching kind; everything else is
+    /// a post.
     ///
     /// # Arguments
     ///
@@ -76,6 +83,8 @@ impl PostKind {
             PostKind::Reply
         } else if message.starts_with(REPOST_PREFIX) {
             PostKind::Repost
+        } else if message.starts_with(MESSAGE_PREFIX) {
+            PostKind::Message
         } else {
             PostKind::Post
         }
@@ -89,6 +98,7 @@ impl fmt::Display for PostKind {
             PostKind::Follow => write!(f, "follow"),
             PostKind::Reply => write!(f, "reply"),
             PostKind::Repost => write!(f, "repost"),
+            PostKind::Message => write!(f, "message"),
         }
     }
 }
@@ -212,6 +222,49 @@ pub fn parent_id(subject: &str) -> Option<&str> {
     reply_parent_id(subject).or_else(|| repost_parent_id(subject))
 }
 
+/// Extract the id of the recipient of a direct message, from its subject.
+///
+/// A message subject has the form `message <recipient-id> <ciphertext>`; the
+/// id is the first whitespace-separated token after the `message ` prefix.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The recipient's sha3 user id, or `None` when the subject is not a message.
+pub fn message_recipient_id(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(MESSAGE_PREFIX)?;
+    rest.split_whitespace().next()
+}
+
+/// Extract the payload of a direct message, without the `message <id>` prefix.
+///
+/// A message subject has the form `message <id> <ciphertext>`. The link part
+/// (`<id>`, the recipient's sha3 user id) is only used to route the message,
+/// so this returns the rest (the base64 ciphertext) for display and
+/// decryption.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The message payload, or `None` when the subject is not a message.
+pub fn message_text(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(MESSAGE_PREFIX)?;
+    if rest.is_empty() {
+        return None;
+    }
+    match rest.find(char::is_whitespace) {
+        Some(id_end) => Some(rest[id_end..].trim()),
+        // `message <id>` with no payload: the whole subject is the link part.
+        None => Some(""),
+    }
+}
+
 /// Header name used to embed a message signature in a commit object.
 ///
 /// Matches git's own `gpgsig` header (used for PGP, SSH and X.509 signatures)
@@ -330,8 +383,10 @@ impl Commit {
     /// For replies the `reply <id>` link prefix (the `sha3:<commit>` parent
     /// reference) is hidden — it is only used to build the thread — so this
     /// returns just the reply text. Likewise, reposts hide the `repost <id>`
-    /// reference to the original and show only the shared text. For every other
-    /// kind the full subject is returned.
+    /// reference to the original and show only the shared text, and direct
+    /// messages hide the `message <recipient-id>` routing prefix and show the
+    /// payload (the base64 ciphertext). For every other kind the full subject
+    /// is returned.
     ///
     /// # Returns
     ///
@@ -339,6 +394,7 @@ impl Commit {
     pub fn display_message(&self) -> &str {
         reply_text(&self.message)
             .or_else(|| repost_text(&self.message))
+            .or_else(|| message_text(&self.message))
             .unwrap_or(&self.message)
     }
 }
@@ -415,12 +471,27 @@ pub trait Git {
     /// commits yet.
     fn rev_parse_head(&self, dir: &Path) -> Result<Option<String>, GitError>;
 
+    /// Resolve an arbitrary rev (e.g. `HEAD`, a commit hash, or a branch ref)
+    /// to its commit hash, or `None` when it does not resolve.
+    ///
+    /// The resolution is tolerant: a missing rev yields `None` instead of an
+    /// error.
+    fn rev_parse(&self, dir: &Path, rev: &str) -> Result<Option<String>, GitError>;
+
+    /// Point the branch ref `refs/heads/<branch>` at the given commit hash
+    /// without checking the branch out.
+    fn update_ref_branch(&self, dir: &Path, branch: &str, hash: &str) -> Result<(), GitError>;
+
     /// Discard all uncommitted changes in the repository at `dir`, resetting
     /// the working tree and index to the last commit.
     fn reset_hard(&self, dir: &Path) -> Result<(), GitError>;
 
     /// Enumerate the commits of the repository at `dir`, newest first.
     fn log(&self, dir: &Path) -> Result<Vec<Commit>, GitError>;
+
+    /// Enumerate the commits reachable from the branch `refs/heads/<branch>`,
+    /// newest first, or an empty vec when the branch does not exist.
+    fn log_branch(&self, dir: &Path, branch: &str) -> Result<Vec<Commit>, GitError>;
 
     /// Fetch and integrate new commits from `url` into the repository at `dir`.
     ///
@@ -431,6 +502,20 @@ pub trait Git {
     /// Update every followed submodule of the repository at `dir` to the
     /// newest commit available on its remote.
     fn submodule_update(&self, dir: &Path) -> Result<(), GitError>;
+
+    /// Fetch the branch `refs/heads/<branch>` from `url` into the local branch
+    /// ref of the same name, without checking it out.
+    ///
+    /// Used to receive direct messages, which are published on per-recipient
+    /// branches rather than on the followed timeline's default branch.
+    fn fetch_branch(&self, dir: &Path, url: &str, branch: &str) -> Result<(), GitError>;
+
+    /// Push the local branch `refs/heads/<branch>` to `url` under the same
+    /// name, without touching the working tree.
+    ///
+    /// Used to deliver direct messages, which are published on per-recipient
+    /// branches rather than on the timeline's default branch.
+    fn push_branch(&self, dir: &Path, url: &str, branch: &str) -> Result<(), GitError>;
 
     /// Check whether `url` points to a repository that has at least one commit
     /// (a resolvable `HEAD`).
@@ -511,6 +596,36 @@ impl SystemGit {
         let _ = self.run(dir, &["checkout", "--", ".gitmodules"]);
         Ok(())
     }
+
+    /// Enumerate the commits reachable from `rev`, newest first.
+    ///
+    /// A rev that does not resolve (e.g. a repository with no commits, or a
+    /// message branch that was never created) yields an empty vec instead of
+    /// letting `git log` fail.
+    fn log_rev(&self, dir: &Path, rev: &str) -> Result<Vec<Commit>, GitError> {
+        if self
+            .stdout(dir, &["rev-parse", "--verify", "-q", rev])
+            .is_err()
+        {
+            return Ok(Vec::new());
+        }
+        let fmt = "--format=%H\x1f%an\x1f%aI\x1f%s";
+        let out = self.stdout(dir, &["log", fmt, rev])?;
+        let mut commits = parse_log(&out);
+
+        // Detect signed commits by inspecting the raw content of every commit
+        // in a single `cat-file --batch` call, looking for a `gpgsig` header.
+        let hashes: Vec<String> = commits.iter().map(|c| c.hash.clone()).collect();
+        if !hashes.is_empty() {
+            let input = format!("{}\n", hashes.join("\n"));
+            let raw = self.run_stdin(dir, &["cat-file", "--batch"], input.as_bytes())?;
+            let signed = parse_batch_signed(&raw);
+            for commit in commits.iter_mut() {
+                commit.signed = signed.contains(&commit.hash);
+            }
+        }
+        Ok(commits)
+    }
 }
 
 impl Git for SystemGit {
@@ -563,30 +678,11 @@ impl Git for SystemGit {
     }
 
     fn log(&self, dir: &Path) -> Result<Vec<Commit>, GitError> {
-        // A repository with no commits yet has no HEAD; treat it as empty
-        // instead of letting `git log` fail.
-        if self
-            .stdout(dir, &["rev-parse", "--verify", "HEAD"])
-            .is_err()
-        {
-            return Ok(Vec::new());
-        }
-        let fmt = "--format=%H\x1f%an\x1f%aI\x1f%s";
-        let out = self.stdout(dir, &["log", fmt])?;
-        let mut commits = parse_log(&out);
+        self.log_rev(dir, "HEAD")
+    }
 
-        // Detect signed commits by inspecting the raw content of every commit
-        // in a single `cat-file --batch` call, looking for a `gpgsig` header.
-        let hashes: Vec<String> = commits.iter().map(|c| c.hash.clone()).collect();
-        if !hashes.is_empty() {
-            let input = format!("{}\n", hashes.join("\n"));
-            let raw = self.run_stdin(dir, &["cat-file", "--batch"], input.as_bytes())?;
-            let signed = parse_batch_signed(&raw);
-            for commit in commits.iter_mut() {
-                commit.signed = signed.contains(&commit.hash);
-            }
-        }
-        Ok(commits)
+    fn log_branch(&self, dir: &Path, branch: &str) -> Result<Vec<Commit>, GitError> {
+        self.log_rev(dir, &format!("refs/heads/{branch}"))
     }
 
     fn add(&self, dir: &Path, path: &Path) -> Result<(), GitError> {
@@ -647,10 +743,19 @@ impl Git for SystemGit {
     }
 
     fn rev_parse_head(&self, dir: &Path) -> Result<Option<String>, GitError> {
-        match self.stdout(dir, &["rev-parse", "--verify", "-q", "HEAD"]) {
+        self.rev_parse(dir, "HEAD")
+    }
+
+    fn rev_parse(&self, dir: &Path, rev: &str) -> Result<Option<String>, GitError> {
+        match self.stdout(dir, &["rev-parse", "--verify", "-q", rev]) {
             Ok(out) => Ok(Some(out.trim().to_string())),
             Err(_) => Ok(None),
         }
+    }
+
+    fn update_ref_branch(&self, dir: &Path, branch: &str, hash: &str) -> Result<(), GitError> {
+        self.run(dir, &["update-ref", &format!("refs/heads/{branch}"), hash])?;
+        Ok(())
     }
 
     fn reset_hard(&self, dir: &Path) -> Result<(), GitError> {
@@ -676,6 +781,29 @@ impl Git for SystemGit {
                 "--init",
                 "--remote",
             ],
+        )?;
+        Ok(())
+    }
+
+    fn fetch_branch(&self, dir: &Path, url: &str, branch: &str) -> Result<(), GitError> {
+        // Message branches are never checked out, so fetching into the local
+        // `refs/heads/<branch>` is safe even in a non-bare repository. The
+        // `protocol.file.allow` override keeps local file URLs working offline.
+        let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+        self.run(
+            dir,
+            &["-c", "protocol.file.allow=always", "fetch", url, &refspec],
+        )?;
+        Ok(())
+    }
+
+    fn push_branch(&self, dir: &Path, url: &str, branch: &str) -> Result<(), GitError> {
+        // Same as fetch_branch but in reverse: deliver the local message branch
+        // to the remote. The branch is never checked out locally.
+        let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+        self.run(
+            dir,
+            &["-c", "protocol.file.allow=always", "push", url, &refspec],
         )?;
         Ok(())
     }
@@ -813,6 +941,7 @@ pub struct MockGit {
     calls: Arc<Mutex<Vec<String>>>,
     commits: Arc<Mutex<Vec<Commit>>>,
     dir_commits: Arc<Mutex<HashMap<PathBuf, Vec<Commit>>>>,
+    branch_commits: Arc<Mutex<HashMap<String, Vec<Commit>>>>,
     remote_has_head: Arc<Mutex<bool>>,
     cat_file_bytes: Arc<Mutex<Vec<u8>>>,
 }
@@ -824,6 +953,7 @@ impl Default for MockGit {
             calls: Arc::new(Mutex::new(Vec::new())),
             commits: Arc::new(Mutex::new(Vec::new())),
             dir_commits: Arc::new(Mutex::new(HashMap::new())),
+            branch_commits: Arc::new(Mutex::new(HashMap::new())),
             remote_has_head: Arc::new(Mutex::new(true)),
             cat_file_bytes: Arc::new(Mutex::new(Vec::new())),
         }
@@ -869,6 +999,19 @@ impl MockGit {
             .lock()
             .unwrap()
             .insert(dir.to_path_buf(), commits);
+        this
+    }
+
+    /// Seed the commits returned by [`Git::log_branch`] for one branch name.
+    ///
+    /// Branches not present in this map resolve to an empty log, matching a
+    /// message branch that was never created.
+    pub fn with_branch(branch: &str, commits: Vec<Commit>) -> Self {
+        let this = Self::new();
+        this.branch_commits
+            .lock()
+            .unwrap()
+            .insert(branch.to_string(), commits);
         this
     }
 
@@ -1005,6 +1148,22 @@ impl Git for MockGit {
         Ok(None)
     }
 
+    fn rev_parse(&self, dir: &Path, rev: &str) -> Result<Option<String>, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("rev_parse:{}:{rev}", dir.display()));
+        Ok(None)
+    }
+
+    fn update_ref_branch(&self, dir: &Path, branch: &str, hash: &str) -> Result<(), GitError> {
+        self.calls.lock().unwrap().push(format!(
+            "update_ref_branch:{}:{branch}:{hash}",
+            dir.display()
+        ));
+        Ok(())
+    }
+
     fn reset_hard(&self, dir: &Path) -> Result<(), GitError> {
         self.calls
             .lock()
@@ -1020,6 +1179,20 @@ impl Git for MockGit {
         Ok(self.commits.lock().unwrap().clone())
     }
 
+    fn log_branch(&self, dir: &Path, branch: &str) -> Result<Vec<Commit>, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("log_branch:{}:{branch}", dir.display()));
+        Ok(self
+            .branch_commits
+            .lock()
+            .unwrap()
+            .get(branch)
+            .cloned()
+            .unwrap_or_default())
+    }
+
     fn pull(&self, dir: &Path, url: &str) -> Result<(), GitError> {
         self.calls
             .lock()
@@ -1033,6 +1206,22 @@ impl Git for MockGit {
             .lock()
             .unwrap()
             .push(format!("submodule_update:{}", dir.display()));
+        Ok(())
+    }
+
+    fn fetch_branch(&self, dir: &Path, url: &str, branch: &str) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("fetch_branch:{}:{url}:{branch}", dir.display()));
+        Ok(())
+    }
+
+    fn push_branch(&self, dir: &Path, url: &str, branch: &str) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("push_branch:{}:{url}:{branch}", dir.display()));
         Ok(())
     }
 

@@ -7,6 +7,7 @@
 //! * [`git`] — run raw git commands in the active repository's timeline.
 //! * [`info`] — show details about the local timeline.
 //! * [`list`] — render the aggregated timeline.
+//! * [`message`] — send an encrypted direct message to a followed user.
 //! * [`post`] — publish a message (with optional attachments) on your timeline.
 //! * [`reply`] — post a reply to an existing message.
 //! * [`repost`] — share an existing message (with its signature) on your
@@ -24,6 +25,7 @@ pub mod follow;
 pub mod git;
 pub mod info;
 pub mod list;
+pub mod message;
 pub mod post;
 pub mod reply;
 pub mod repost;

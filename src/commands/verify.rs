@@ -289,6 +289,17 @@ mod tests {
         fn rev_parse_head(&self, _d: &Path) -> Result<Option<String>, crate::git::GitError> {
             Ok(None)
         }
+        fn rev_parse(&self, _d: &Path, _r: &str) -> Result<Option<String>, crate::git::GitError> {
+            Ok(None)
+        }
+        fn update_ref_branch(
+            &self,
+            _d: &Path,
+            _b: &str,
+            _h: &str,
+        ) -> Result<(), crate::git::GitError> {
+            Ok(())
+        }
         fn reset_hard(&self, _d: &Path) -> Result<(), crate::git::GitError> {
             Ok(())
         }
@@ -299,10 +310,19 @@ mod tests {
                 Ok(vec![])
             }
         }
+        fn log_branch(&self, _d: &Path, _b: &str) -> Result<Vec<Commit>, crate::git::GitError> {
+            Ok(vec![])
+        }
         fn pull(&self, _d: &Path, _u: &str) -> Result<(), crate::git::GitError> {
             Ok(())
         }
         fn submodule_update(&self, _d: &Path) -> Result<(), crate::git::GitError> {
+            Ok(())
+        }
+        fn fetch_branch(&self, _d: &Path, _u: &str, _b: &str) -> Result<(), crate::git::GitError> {
+            Ok(())
+        }
+        fn push_branch(&self, _d: &Path, _u: &str, _b: &str) -> Result<(), crate::git::GitError> {
             Ok(())
         }
         fn remote_has_head(&self, _u: &str) -> Result<bool, crate::git::GitError> {

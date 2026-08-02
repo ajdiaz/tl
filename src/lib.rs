@@ -18,7 +18,7 @@
 //! ## Commands
 //!
 //! The available commands are `create`, `follow`, `git`, `info`, `list`,
-//! `post`, `reply`, `repost`, `reset`, `sync` and `verify`.
+//! `message`, `post`, `reply`, `repost`, `reset`, `sync` and `verify`.
 //!
 //! ### `create`
 //!
@@ -88,10 +88,20 @@
 //!
 //! Lists posts from the active repository's timeline and, unless `--no-follow`
 //! is given, from every timeline it follows. Posts are sorted oldest-first by
-//! default. Each message shows its type — `post`, `follow`, `reply` or
-//! `repost` — inferred from the commit subject (a `follow <url>` subject is a
-//! follow, a `reply <id> <text>` subject is a reply, a `repost <id> <text>`
-//! subject is a repost).
+//! default. Each message shows its type — `post`, `follow`, `reply`, `repost`
+//! or `message` — inferred from the commit subject (a `follow <url>` subject is
+//! a follow, a `reply <id> <text>` subject is a reply, a `repost <id> <text>`
+//! subject is a repost, and a `message <recipient> <payload>` subject is a
+//! direct message).
+//!
+//! Direct messages work over git branches: messages **sent** to a followed user
+//! live on a branch named with that user's SHA3 id inside your own timeline
+//! (see `message`), and messages **received** from a followed user live on a
+//! branch named with your own SHA3 id inside that user's timeline. `tl list`
+//! shows both. Received messages are encrypted with the recipient's public key
+//! (published as a `PQPKEY`/`PGPKEY` file in their timeline); when your private
+//! key is available in the repository-owned keyring (see [`keyring`]) the
+//! message is decrypted for display, otherwise the ciphertext is shown.
 //!
 //! Every post is prefixed with a sequential id (1-based, oldest first, over
 //! the whole timeline including followed users). The ids are stable regardless
@@ -123,19 +133,21 @@
 //! * `--show-orphans` — keep replies whose original message is missing.
 //! * `--format <FMT>` — output format: `table` (default) or `json`. JSON
 //!   emits an array of posts with `id`, `source`, `kind`, `date`, `message`,
-//!   `message_id`, and (for replies) `parent_id`.
+//!   `message_id`, and (for replies) `parent_id`. For received messages the
+//!   `message` field holds the decrypted plaintext when it is available.
 //! * `--fields <FIELDS>` — comma-separated columns for the table output.
 //!   Defaults to `id,date,user,kind_char,message`; additional fields include
 //!   `kind` (the kind name), `account` (SHA3 user id), `commit` (commit hash),
 //!   `repo` (pull URL), `message_id` and `parent`. Columns are padded to the
 //!   width of their widest value so the table aligns vertically.
 //! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
-//!   / `--kind-repost-char <C>` / `--kind-signed-char <C>` — the Unicode
-//!   character used to render each message kind in the table (the `kind_char`
-//!   field). Defaults are `💬`, `✚`, `⤷`, `🔁` and `✹` (signed); the `[list]`
-//!   config values `kind_post_char`, `kind_follow_char`, `kind_reply_char`,
-//!   `kind_repost_char` and `kind_signed_char` are used when the flags are
-//!   absent.
+//!   / `--kind-repost-char <C>` / `--kind-message-char <C>`
+//!   / `--kind-signed-char <C>` — the Unicode character used to render each
+//!   message kind in the table (the `kind_char` field). Defaults are `💬`, `✚`,
+//!   `⤷`, `🔁`, `✉` (message) and `✹` (signed); the `[list]` config values
+//!   `kind_post_char`, `kind_follow_char`, `kind_reply_char`,
+//!   `kind_repost_char`, `kind_message_char` and `kind_signed_char` are used
+//!   when the flags are absent.
 //! * `--user-char <C>` — the character prefixed to the user name/id in the
 //!   `user` column (default `@`). The `[list] user_char` config value is used
 //!   when the flag is absent.
@@ -278,6 +290,33 @@
 //! * `--signer <KEY>` — the PQP key ID or user ID to sign with (overrides the
 //!   `[sign] key` config value).
 //!
+//! ### `message`
+//!
+//! Sends an encrypted direct message to a followed user. The recipient is given
+//! by their alias, their full SHA3 user id, or their pull URL. The message is
+//! encrypted with the recipient's public key — looked up as a `PQPKEY` (or
+//! `PGPKEY` for OpenPGP) file in the root of their followed timeline — using
+//! the `pqp` or `gpg` binary from the `[sign]` config, base64-encoded, and
+//! committed to a branch named with the recipient's SHA3 id inside your own
+//! timeline with the subject `message <recipient-id> <ciphertext>`. The branch
+//! is exchanged with the recipient by `tl sync`.
+//!
+//! ```text
+//! tl message bob "did you see the announcement?"
+//! ```
+//!
+//! Options:
+//!
+//! * `<USER>` — the recipient: a followed user's alias, SHA3 id, or pull URL.
+//! * `<TEXT>` — the message content (required).
+//!
+//! The message is never stored in a commit subject of the main timeline
+//! (`HEAD`); it lives only on the recipient's branch, encrypted. A message
+//! cannot be sent to a user you do not follow, and sending fails if the
+//! recipient publishes no `PQPKEY`/`PGPKEY` in their timeline. Secret keys are
+//! never stored in any repository — the recipient imports their private key
+//! into the repository-owned keyring manually (see [`keyring`]).
+//!
 //! ### `reset`
 //!
 //! Discards any dirty files in the active repository's timeline by running
@@ -296,14 +335,19 @@
 //! Updates the active repository's timeline with new messages. First it pulls
 //! new commits from the repository's pull URL (so posts published elsewhere are
 //! mirrored locally), then it runs `git submodule update --init --remote` to
-//! fetch the newest commits from every timeline it follows.
+//! fetch the newest commits from every timeline it follows, and finally it
+//! exchanges direct messages with every followed user: it fetches the branch
+//! named with your own SHA3 id from each followed timeline (pulling messages
+//! they addressed to you) and pushes the branch named with each followed user's
+//! SHA3 id (delivering messages you sent them).
 //!
 //! ```text
 //! tl sync
 //! ```
 //!
 //! The pull step is skipped gracefully when the remote does not yet have any
-//! commits. `sync` has no options of its own.
+//! commits, and a failed message-branch exchange is reported as a warning
+//! without aborting the rest of the sync. `sync` has no options of its own.
 //!
 //! ### Global options
 //!
@@ -325,9 +369,10 @@
 //! * top-level `default_repo` and `data_dir`
 //! * `[create]`: `pull_url`, `push_url`
 //! * `[list]`: `limit`, `no_follow`, `reverse`, `format`, `fields`,
-//!   `date_format`, `show_orphans`, kind chars, `user_char`, per-field `colors`,
-//!   `color`, `color_signed_char`, `reply_indent`, `color_message_url`,
-//!   `regex_message_url`, `color_mention`, `regex_mention`
+//!   `date_format`, `show_orphans`, kind chars (including `kind_message_char`),
+//!   `user_char`, per-field `colors`, `color`, `color_signed_char`,
+//!   `reply_indent`, `color_message_url`, `regex_message_url`, `color_mention`,
+//!   `regex_mention`
 //! * `[post]`: `sign`, `regex_mention`
 //! * `[reply]`: `sign`
 //! * `[repost]`: `sign`
@@ -337,9 +382,12 @@
 //!
 //! ```text
 //! $XDG_DATA_HOME/tl/
-//! ├── keyring/              # public keys imported from followed timelines
-//! │   ├── gpg/              #   OpenPGP keys (GNUPGHOME for `gpg`)
-//! │   └── pqp/              #   post-quantum keys (keyring-path for `pqp`)
+//! ├── keyring/              # keys managed by tl
+//! │   ├── gpg/              #   public OpenPGP keys imported from followed timelines
+//! │   ├── pqp/              #   public post-quantum keys (keyring-path for `pqp`)
+//! │   └── private/          #   private keys imported by the user (never in a repo)
+//! │       ├── gpg/          #       OpenPGP private keyring
+//! │       └── pqp/          #       post-quantum private keyring
 //! └── repos/
 //!     └── <name>/              # one folder per repository
 //!         └── timeline/        # the repository timeline (a git repository)
@@ -350,14 +398,21 @@
 //!                 └── original    # the raw shared commit object
 //! ```
 //!
+//! Direct messages are stored on git branches inside the timelines, never in
+//! the mainline commits: your own timeline keeps a `refs/heads/<sha3-of-user>`
+//! branch per followed user (messages you sent them), and each followed
+//! timeline keeps a `refs/heads/<your-sha3>` branch with messages addressed to
+//! you.
+//!
 //! ## Format
 //!
 //! * User identity: SHA3-256 hex digest of the repository pull URL (64 chars).
 //! * Repository names are human-friendly aliases for the user id.
 //! * Message kinds: a commit subject starting with `follow ` is a [`git::PostKind::Follow`],
 //!   a `reply <id> <text>` subject is a [`git::PostKind::Reply`], a
-//!   `repost <id> <text>` subject is a [`git::PostKind::Repost`], and anything
-//!   else is a [`git::PostKind::Post`].
+//!   `repost <id> <text>` subject is a [`git::PostKind::Repost`], a
+//!   `message <id> <payload>` subject is a [`git::PostKind::Message`], and
+//!   anything else is a [`git::PostKind::Post`].
 //! * Unique message ids: `sha3(repo_url):<commit>` — see [`git::message_id`].
 //!   Replies and reposts reference their original message by this id in the
 //!   commit subject.
@@ -370,6 +425,7 @@
 //!
 //! MIT — see `COPYING` in the repository root.
 
+pub mod cipher;
 pub mod color;
 pub mod commands;
 pub mod config;

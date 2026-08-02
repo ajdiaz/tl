@@ -8,6 +8,7 @@ _tl() {
         'git:Run raw git commands in the repository timeline'
         'info:Show details about a repository timeline'
         'list:List posts from a repository timeline'
+        'message:Send an encrypted direct message to a followed user'
         'post:Publish a new post on your timeline'
         'reply:Reply to a post shown in the timeline'
         'repost:Share a post on your own timeline'
@@ -63,6 +64,7 @@ _tl() {
                         '--kind-follow-char[Character used to render follows in the table]:char:' \
                         '--kind-reply-char[Character used to render replies in the table]:char:' \
                         '--kind-repost-char[Character used to render reposts in the table]:char:' \
+                        '--kind-message-char[Character used to render direct messages in the table]:char:' \
                         '--kind-signed-char[Character used to render signed messages in the table]:char:' \
                         '--user-char[Character prefixed to the user name/id in the user column]:char:' \
                         '--reply-indent[Spaces to indent each reply nesting level]:N:' \
@@ -108,6 +110,12 @@ _tl() {
                         '--signer[PQP key ID or user ID to sign with]:key:' \
                         '--help[Print help information]' \
                         '1:id:'
+                    ;;
+                message)
+                    _arguments \
+                        '--help[Print help information]' \
+                        '1:user:' \
+                        '2:text:'
                     ;;
                 verify)
                     _arguments \

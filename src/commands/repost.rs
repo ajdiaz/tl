@@ -316,14 +316,21 @@ mod tests {
         let timeline = paths.timeline("main");
         let follow_dir = paths.follow("main").join(&bob_id);
         let calls = git.calls();
-        assert_eq!(calls[0], format!("cat_commit:{}:xyz", follow_dir.display()));
+        assert!(
+            calls
+                .iter()
+                .any(|c| c == &format!("cat_commit:{}:xyz", follow_dir.display())),
+            "calls:\n{calls:?}"
+        );
         let parent_id = crate::git::message_id(follow_url, "xyz");
-        assert_eq!(
-            calls[2],
-            format!(
-                "commit:{}:repost {parent_id} bob's post",
-                timeline.display()
-            )
+        assert!(
+            calls.iter().any(|c| {
+                c == &format!(
+                    "commit:{}:repost {parent_id} bob's post",
+                    timeline.display()
+                )
+            }),
+            "calls:\n{calls:?}"
         );
     }
 

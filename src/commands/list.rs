@@ -2,14 +2,23 @@
 //!
 //! Collects commits from the local user's timeline plus, unless restricted, from
 //! every followed submodule under `FOLLOW/`, then prints them newest-first.
+//! Direct messages published with `tl message` are also collected: sent
+//! messages live on per-recipient branches in the local timeline, and received
+//! messages on a branch named with the local user id in each followed
+//! timeline. Received messages are decrypted when the local private key is
+//! available in the tl-owned private keyring; otherwise the ciphertext is
+//! shown.
 
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
+use base64::Engine;
 use unicode_width::UnicodeWidthStr;
 
+use crate::cipher::cipher_for;
 use crate::config::Config;
-use crate::git::{Commit, Git};
+use crate::git::{Commit, Git, PostKind};
+use crate::keyring::SigFormat;
 use crate::paths::Paths;
 
 /// Default `strftime` format for post dates: `YYYY-mm-dd HH:MM:ss`.
@@ -68,6 +77,10 @@ pub struct Post {
     pub depth: usize,
     /// The underlying commit.
     pub commit: Commit,
+    /// For direct messages addressed to the local user, the decrypted
+    /// plaintext. `None` for every other post, and for messages that could not
+    /// be decrypted (no private key available, or a payload not meant for us).
+    pub plaintext: Option<String>,
 }
 
 impl Post {
@@ -78,6 +91,19 @@ impl Post {
     /// The unique message id.
     pub fn message_id(&self) -> String {
         crate::git::message_id(&self.repo_url, &self.commit.hash)
+    }
+
+    /// The message text shown in the table: the decrypted plaintext for direct
+    /// messages addressed to us, the raw ciphertext payload otherwise, and the
+    /// ordinary display message for every other kind.
+    ///
+    /// # Returns
+    ///
+    /// The text to display.
+    pub fn display_message(&self) -> String {
+        self.plaintext
+            .clone()
+            .unwrap_or_else(|| self.commit.display_message().to_string())
     }
 }
 
@@ -93,6 +119,8 @@ pub struct KindChars {
     pub reply: char,
     /// Character for reposts.
     pub repost: char,
+    /// Character for direct messages.
+    pub message: char,
     /// Character shown for a signed message.
     pub signed: char,
     /// Character prefixed to the user name/id in the user column.
@@ -108,6 +136,7 @@ impl Default for KindChars {
             follow: '✚',
             reply: '⤷',
             repost: '🔁',
+            message: '✉',
             signed: '✹',
             user: '@',
         }
@@ -123,6 +152,7 @@ impl KindChars {
     /// * `follow` — optional override for follows.
     /// * `reply` — optional override for replies.
     /// * `repost` — optional override for reposts.
+    /// * `message` — optional override for direct messages.
     /// * `signed` — optional override for signed messages.
     /// * `user` — optional override for the user column prefix.
     ///
@@ -134,6 +164,7 @@ impl KindChars {
         follow: Option<char>,
         reply: Option<char>,
         repost: Option<char>,
+        message: Option<char>,
         signed: Option<char>,
         user: Option<char>,
     ) -> Self {
@@ -143,6 +174,7 @@ impl KindChars {
             follow: follow.unwrap_or(base.follow),
             reply: reply.unwrap_or(base.reply),
             repost: repost.unwrap_or(base.repost),
+            message: message.unwrap_or(base.message),
             signed: signed.unwrap_or(base.signed),
             user: user.unwrap_or(base.user),
         }
@@ -163,6 +195,7 @@ impl KindChars {
             crate::git::PostKind::Follow => self.follow,
             crate::git::PostKind::Reply => self.reply,
             crate::git::PostKind::Repost => self.repost,
+            crate::git::PostKind::Message => self.message,
         }
     }
 }
@@ -285,7 +318,7 @@ impl Field {
                     kind_chars.char_for(post.commit.kind()).to_string()
                 }
             }
-            Field::Message => post.commit.display_message().to_string(),
+            Field::Message => post.display_message(),
             Field::Account => crate::ids::user_id(&post.repo_url),
             Field::Commit => post.commit.hash.clone(),
             Field::Repo => post.repo_url.clone(),
@@ -752,6 +785,7 @@ impl JsonPost {
             crate::git::PostKind::Follow => "follow",
             crate::git::PostKind::Reply => "reply",
             crate::git::PostKind::Repost => "repost",
+            crate::git::PostKind::Message => "message",
         };
         let parent_id = if matches!(
             post.commit.kind(),
@@ -763,10 +797,10 @@ impl JsonPost {
         };
         Self {
             id: post.id,
-            source: post.source,
+            source: post.source.clone(),
             kind,
             date: format_date(&post.commit.date, date_format),
-            message: post.commit.display_message().to_string(),
+            message: post.display_message(),
             message_id,
             parent_id,
         }
@@ -830,7 +864,15 @@ pub fn run(
     // `show_orphans` so those replies are still printed (rooted, since their
     // parent is intentionally hidden).
     let show_orphans = options.show_orphans || options.no_follow;
-    let mut posts = ordered_posts(git, paths, repo_cfg, options.no_follow, show_orphans, repo)?;
+    let mut posts = ordered_posts(
+        git,
+        paths,
+        repo_cfg,
+        config,
+        options.no_follow,
+        show_orphans,
+        repo,
+    )?;
     if options.reverse {
         posts.reverse();
     }
@@ -875,9 +917,11 @@ pub fn find_by_id(
     let repo_cfg = config
         .repo(repo)
         .with_context(|| format!("repository `{repo}` not found in the config"))?;
-    Ok(ordered_posts(git, paths, repo_cfg, false, false, repo)?
-        .into_iter()
-        .find(|p| p.id == id))
+    Ok(
+        ordered_posts(git, paths, repo_cfg, config, false, false, repo)?
+            .into_iter()
+            .find(|p| p.id == id),
+    )
 }
 
 /// Collect posts, thread replies below their parents, and assign each a
@@ -892,6 +936,7 @@ pub fn find_by_id(
 /// * `git` — the git backend.
 /// * `paths` — resolved filesystem layout.
 /// * `repo_cfg` — the active repository's configuration.
+/// * `config` — the full configuration (tool programs, for message decryption).
 /// * `no_follow` — when `true`, skip followed timelines and the local
 ///   "follow" commits so only the user's own posts and replies are listed.
 /// * `show_orphans` — when `true`, keep replies whose parent is missing.
@@ -904,11 +949,12 @@ fn ordered_posts(
     git: &dyn Git,
     paths: &Paths,
     repo_cfg: &crate::config::Repo,
+    config: &Config,
     no_follow: bool,
     show_orphans: bool,
     repo: &str,
 ) -> Result<Vec<Post>> {
-    let mut posts = collect_posts(git, paths, repo_cfg, no_follow, repo)?;
+    let mut posts = collect_posts(git, paths, repo_cfg, config, no_follow, repo)?;
     thread_posts(&mut posts, show_orphans);
     for (i, post) in posts.iter_mut().enumerate() {
         post.id = i + 1;
@@ -1011,6 +1057,7 @@ fn emit_thread(
 /// * `git` — the git backend.
 /// * `paths` — resolved filesystem layout.
 /// * `repo_cfg` — the active repository's configuration.
+/// * `config` — the full configuration (tool programs, for message decryption).
 /// * `no_follow` — when `true`, skip followed timelines and the local
 ///   "follow" commits so only the user's own posts and replies are listed.
 /// * `repo` — the repository name (used as the local source label).
@@ -1022,6 +1069,7 @@ fn collect_posts(
     git: &dyn Git,
     paths: &Paths,
     repo_cfg: &crate::config::Repo,
+    config: &Config,
     no_follow: bool,
     repo: &str,
 ) -> Result<Vec<Post>> {
@@ -1040,10 +1088,29 @@ fn collect_posts(
             repo_url: repo_url.clone(),
             depth: 0,
             commit,
+            plaintext: None,
         });
     }
 
+    // Sent direct messages live on a per-recipient branch named with the
+    // followed user's id in the local timeline. They were encrypted for the
+    // recipient, so they are never decrypted here.
+    for id in repo_cfg.following.keys() {
+        let timeline = paths.timeline(repo);
+        for commit in message_branch_commits(git, &timeline, id, repo)? {
+            posts.push(Post {
+                id: 0,
+                source: repo.to_string(),
+                repo_url: repo_url.clone(),
+                depth: 0,
+                commit,
+                plaintext: None,
+            });
+        }
+    }
+
     if !no_follow {
+        let local_id = crate::ids::user_id(&repo_url);
         for dir in list_followed(&paths.follow(repo))? {
             let id = dir
                 .file_name()
@@ -1061,11 +1128,127 @@ fn collect_posts(
                     repo_url: url.to_string(),
                     depth: 0,
                     commit,
+                    plaintext: None,
+                });
+            }
+            // Received direct messages are addressed to us: they live on a
+            // branch named with the local user id inside the followed timeline,
+            // and are decrypted when our private key is available.
+            for commit in message_branch_commits(git, &dir, &local_id, &source)? {
+                let plaintext = crate::git::message_text(&commit.message)
+                    .and_then(|payload| decrypt_message(config, paths, payload));
+                posts.push(Post {
+                    id: 0,
+                    source: source.clone(),
+                    repo_url: url.to_string(),
+                    depth: 0,
+                    commit,
+                    plaintext,
                 });
             }
         }
     }
     Ok(posts)
+}
+
+/// Collect the commits of a direct-message branch, skipping any commit that is
+/// not a message with a warning on stderr.
+///
+/// Message branches are expected to hold only `message <id> <payload>`
+/// commits; anything else (e.g. a pushed-to branch used for something else, or
+/// a manual commit) is not a conversation and is skipped.
+///
+/// # Arguments
+///
+/// * `git` — the git backend.
+/// * `dir` — the repository directory holding the branch.
+/// * `branch` — the branch name (a sha3 user id).
+/// * `label` — human-readable label for the branch owner, used in warnings.
+///
+/// # Returns
+///
+/// The message commits on the branch, newest first.
+fn message_branch_commits(
+    git: &dyn Git,
+    dir: &Path,
+    branch: &str,
+    label: &str,
+) -> Result<Vec<Commit>> {
+    let mut out = Vec::new();
+    for commit in git.log_branch(dir, branch)? {
+        if commit.kind() != PostKind::Message {
+            eprintln!(
+                "warning: skipping non-message commit `{}` on message branch of `{label}`",
+                commit.hash
+            );
+            continue;
+        }
+        out.push(commit);
+    }
+    Ok(out)
+}
+
+/// Decrypt a received direct-message payload when the local private key is
+/// available in the tl-owned private keyring.
+///
+/// Both key formats are tried, in the order their private keyrings are
+/// populated. When no private key is present, or decryption fails (wrong key,
+/// corrupt payload, missing tool), `None` is returned so the caller shows the
+/// raw ciphertext.
+///
+/// # Arguments
+///
+/// * `config` — the configuration holding the `gpg`/`pqp` program paths.
+/// * `paths` — resolved filesystem layout.
+/// * `payload` — the base64-encoded ciphertext from the commit subject.
+///
+/// # Returns
+///
+/// The decrypted plaintext, or `None` when it cannot be produced.
+fn decrypt_message(config: &Config, paths: &Paths, payload: &str) -> Option<String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .ok()?;
+    let candidates = [
+        (
+            SigFormat::Pgp,
+            config.gpg_program(),
+            paths.private_keyring(SigFormat::Pgp),
+        ),
+        (
+            SigFormat::Pqp,
+            config.sign_program(),
+            paths.private_keyring(SigFormat::Pqp),
+        ),
+    ];
+    for (format, program, keyring) in candidates {
+        if !dir_has_files(&keyring) {
+            continue;
+        }
+        let cipher = cipher_for(format, program, keyring);
+        if let Ok(plain) = cipher.decrypt(&bytes) {
+            return String::from_utf8(plain).ok();
+        }
+    }
+    None
+}
+
+/// Whether a directory exists and contains at least one entry.
+///
+/// Used to decide if a private keyring is populated before attempting a
+/// decryption, avoiding pointless shell-outs to the crypto tool.
+///
+/// # Arguments
+///
+/// * `dir` — the directory to inspect.
+///
+/// # Returns
+///
+/// `true` when the directory exists and is not empty.
+fn dir_has_files(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|mut it| it.next().is_some())
+        .unwrap_or(false)
 }
 
 /// List the followed submodule directories under `FOLLOW/`.
@@ -1190,6 +1373,7 @@ mod tests {
                 message: msg.into(),
                 signed: false,
             },
+            plaintext: None,
         }
     }
 
@@ -1385,7 +1569,7 @@ mod tests {
             "⤷"
         );
         let custom =
-            KindChars::from_options(Some('P'), Some('F'), Some('R'), Some('B'), None, None);
+            KindChars::from_options(Some('P'), Some('F'), Some('R'), Some('B'), None, None, None);
         assert_eq!(
             render_row(
                 &post_p,
@@ -1428,7 +1612,7 @@ mod tests {
         assert_eq!(row, "@main");
 
         // A custom user char replaces the default prefix.
-        let custom = KindChars::from_options(None, None, None, None, None, Some('~'));
+        let custom = KindChars::from_options(None, None, None, None, None, None, Some('~'));
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1472,7 +1656,7 @@ mod tests {
         assert_eq!(row, "✹💬");
 
         // The signed char is configurable and still precedes the kind char.
-        let custom = KindChars::from_options(None, None, None, None, Some('S'), None);
+        let custom = KindChars::from_options(None, None, None, None, None, Some('S'), None);
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1881,5 +2065,113 @@ mod tests {
             resolve_date_format(None, &Config::default()),
             DEFAULT_DATE_FORMAT
         );
+    }
+
+    #[test]
+    fn list_includes_sent_messages_from_recipient_branches() {
+        let (paths, config, _dir) = setup(vec!["https://u1.git"]);
+        let id = crate::ids::user_id("https://u1.git");
+        let subject = format!("{}{id} Q0lQSEVSRUQ=", crate::git::MESSAGE_PREFIX);
+        let git = MockGit::with_branch(&id, vec![commit("02", &subject)]);
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
+        let msg = posts
+            .iter()
+            .find(|p| p.commit.kind() == crate::git::PostKind::Message)
+            .expect("message post");
+        // Sent messages live in the local timeline and keep their ciphertext.
+        assert_eq!(msg.source, "main");
+        assert_eq!(msg.display_message(), "Q0lQSEVSRUQ=");
+    }
+
+    #[test]
+    fn list_decrypts_received_messages_when_private_key_available() {
+        let (paths, mut config, dir) = setup(vec!["https://u1.git"]);
+        let local_id = crate::ids::user_id("p");
+        let payload = base64::engine::general_purpose::STANDARD.encode(b"CIPHERED");
+        let subject = format!("{}{local_id} {payload}", crate::git::MESSAGE_PREFIX);
+        let git = MockGit::with_branch(&local_id, vec![commit("02", &subject)]);
+
+        // A fake gpg binary plus a populated private keyring.
+        let tool = fake_tool(dir.path());
+        config.sign.gpg_program = Some(tool.to_string_lossy().into_owned());
+        let private = paths.private_keyring(SigFormat::Pgp);
+        std::fs::create_dir_all(&private).expect("mkdir");
+        std::fs::write(private.join("secret"), b"key").expect("write key");
+
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
+        let msg = posts
+            .iter()
+            .find(|p| p.commit.kind() == crate::git::PostKind::Message)
+            .expect("message post");
+        assert_eq!(msg.source, "user0");
+        assert_eq!(msg.display_message(), "PLAIN");
+    }
+
+    #[test]
+    fn list_shows_ciphertext_without_private_key() {
+        let (paths, config, _dir) = setup(vec!["https://u1.git"]);
+        let local_id = crate::ids::user_id("p");
+        let payload = base64::engine::general_purpose::STANDARD.encode(b"CIPHERED");
+        let subject = format!("{}{local_id} {payload}", crate::git::MESSAGE_PREFIX);
+        let git = MockGit::with_branch(&local_id, vec![commit("02", &subject)]);
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
+        let msg = posts
+            .iter()
+            .find(|p| p.commit.kind() == crate::git::PostKind::Message)
+            .expect("message post");
+        assert_eq!(msg.display_message(), payload);
+    }
+
+    #[test]
+    fn list_skips_non_message_commits_on_message_branch() {
+        let (paths, config, _dir) = setup(vec!["https://u1.git"]);
+        let id = crate::ids::user_id("https://u1.git");
+        let subject = format!("{}{id} Q0lQSEVSRUQ=", crate::git::MESSAGE_PREFIX);
+        let git = MockGit::with_branch(
+            &id,
+            vec![commit("02", &subject), commit("03", "not a message")],
+        );
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
+        let messages: Vec<_> = posts
+            .iter()
+            .filter(|p| p.commit.kind() == crate::git::PostKind::Message)
+            .collect();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].commit.message, subject);
+    }
+
+    #[test]
+    fn decrypt_message_returns_none_for_unknown_payload() {
+        let dir = tempdir().expect("tempdir");
+        let paths = Paths::resolve(
+            Some(&dir.path().join("data")),
+            Some(&dir.path().join("cfg").join("tl.toml")),
+        )
+        .expect("paths");
+        let config = Config::default();
+        // No private keyring: nothing to decrypt with.
+        assert_eq!(decrypt_message(&config, &paths, "bm90LXZhbGlk"), None);
+    }
+
+    /// Write an executable fake `gpg`/`pqp` binary whose decryption prints
+    /// `PLAIN` on stdout.
+    fn fake_tool(dir: &std::path::Path) -> std::path::PathBuf {
+        let path = dir.join("fake-gpg");
+        let script = "#!/bin/sh\n\
+                      case \" $* \" in\n\
+                        *\" --decrypt \"*)\n\
+                          printf '%s' 'PLAIN'\n\
+                          exit 0 ;;\n\
+                      esac\n\
+                      printf '%s' 'CIPHERED'\n\
+                      exit 0\n";
+        std::fs::write(&path, script).expect("write fake tool");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod fake tool");
+        }
+        path
     }
 }
