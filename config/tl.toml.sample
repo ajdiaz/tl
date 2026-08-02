@@ -193,6 +193,13 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: "✉"
 # kind_message_char = "✉"
 
+# Single Unicode character used to render published-key commits (from
+# `tl crypto --generate`) in the `tl list` table. The `--kind-key-char` flag
+# overrides this value.
+#
+# Default: "🔑"
+# kind_key_char = "🔑"
+
 # Single Unicode character used to render signed messages in the `tl list`
 # table (instead of the post/follow/reply character). The `--kind-signed-char`
 # flag overrides this value.

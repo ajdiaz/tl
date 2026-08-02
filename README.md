@@ -45,8 +45,11 @@ $XDG_DATA_HOME/tl/
             ├── FOLLOW/      # submodules of the users you follow
             │   └── <sha3-of-url>/   # one folder per followed user
             ├── ATTACH/<post>/       # files attached to a post
-            └── REPOST/<commit>/     # encapsulated original of a repost
-                └── original        # the raw shared commit object
+            ├── REPOST/<commit>/     # encapsulated original of a repost
+            │   └── original        # the raw shared commit object
+            ├── PUBKEY              # your public key (from `tl crypto`)
+            ├── PQPKEY              #   post-quantum copy of the public key
+            └── PGPKEY              #   OpenPGP copy of the public key
 
 $XDG_CONFIG_HOME/tl/
 └── tl.toml                  # repositories, followed users, and aliases
@@ -88,6 +91,48 @@ as a commit in your timeline, so you can pull updates with a single command.
 ```console
 $ tl follow https://example.com/carol.git --repo work   # follow in another repo
 ```
+
+### 🔐 Manage your keys
+
+Give your repository an asymmetric keypair — the public key is what friends
+use to send you encrypted messages. Pick a post-quantum key (ML-DSA / ML-KEM)
+with `--pqp`, or a classic OpenPGP key with `--gpg`, and generate it:
+
+```console
+$ tl crypto --pqp --generate
+generated `pqp` keypair for repository `default`; public key published in `PUBKEY`
+```
+
+The private key is stored in the tl-owned keyring under the data directory
+(`keyring/private/pqp` or `keyring/private/gpg`); the public key is committed
+as `PUBKEY` (plus `PQPKEY`/`PGPKEY`) at the root of your timeline, so anyone
+who follows you can grab it with `tl sync` and encrypt messages to you. The
+commit shows up in `tl list` with its own kind:
+
+```console
+$ tl list
+1.  2026-08-05 10:00:00  alice  🔑  a1b2c3d4e5f6a7b8
+```
+
+Without `--generate` the command reports whether your keys exist and what they
+contain:
+
+```console
+$ tl crypto --pqp
+repo:         default
+format:       pqp
+program:      pqp
+private key:  present
+  key id:     a1b2c3d4e5f6a7b8
+  user id:    1267de09c2d2285216ba2ab9621b7bcbbe97924cff29d496ec6ec3e4271e8a9c
+  created:    2026-08-05T10:00:00+00:00
+  algorithm:  ML-KEM-768 + ML-DSA-65
+  fingerprint: f1f2f3f4f5f6f7f8
+public key:   published
+```
+
+Exactly one of `--pqp` or `--gpg` is required. `--repo` selects the repository
+as usual.
 
 ### 📝 Post a message
 
@@ -277,22 +322,24 @@ $ tl list
 
 Every column is padded to the width of its widest value, so the fields line up
 vertically. The kind is shown as a single Unicode character: `💬` for posts,
-`✚` for follows, `⤷` for replies, `🔁` for reposts and `✉` for direct
-messages. Override them with `--kind-post-char`, `--kind-follow-char`,
-`--kind-reply-char`, `--kind-repost-char` and `--kind-message-char` (or the
-matching `[list]` config values), or show the kind name with
-`--fields id,date,user,kind,message`.
+`✚` for follows, `⤷` for replies, `🔁` for reposts, `✉` for direct messages
+and `🔑` for published keys. Override them with `--kind-post-char`,
+`--kind-follow-char`, `--kind-reply-char`, `--kind-repost-char`,
+`--kind-message-char` and `--kind-key-char` (or the matching `[list]` config
+values), or show the kind name with `--fields id,date,user,kind,message`.
 
 **Signed posts are flagged**: the kind column shows `✹` (configurable
 with `--kind-signed-char`, color with `--color-signed-char`) followed by the
 kind character, e.g. `✹💬` for a signed post — so you never lose the kind.
 The kind name becomes `post+signed`, `follow+signed`, `reply+signed`,
-`repost+signed` or `message+signed`. Run `tl verify <ID>` to check a signature.
+`repost+signed`, `message+signed` or `key+signed`. Run `tl verify <ID>` to
+check a signature.
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
 `reply`, a `repost <id> <text>` commit is a `repost`, a
-`message <id> <payload>` commit is a `message`, everything else is a `post`.
+`message <id> <payload>` commit is a `message`, a `key <key-id>` commit is a
+`key`, everything else is a `post`.
 
 **Direct messages show up in the list too**: the messages you sent live on the
 recipient's branch of your own timeline, and the messages you received live on
@@ -337,6 +384,7 @@ Options:
 | `--kind-reply-char <C>` | Character used to render replies in the table.        |
 | `--kind-repost-char <C>` | Character used to render reposts in the table.       |
 | `--kind-message-char <C>` | Character used to render direct messages in the table. |
+| `--kind-key-char <C>` | Character used to render published-key commits in the table. |
 | `--kind-signed-char <C>` | Character used to render signed messages in the table. |
 | `--user-char <C>`      | Character prefixed to the user name/id in the user column (default `@`). |
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
@@ -432,6 +480,7 @@ push_url = "git@example.com:alice/work.git"
 date_format = "%Y-%m-%d %H:%M:%S"
 kind_repost_char = "🔁"
 kind_message_char = "✉"
+kind_key_char = "🔑"
 
 [repost]
 sign = false

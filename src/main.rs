@@ -8,6 +8,8 @@
 //!
 //! * `tl create [--repo <NAME>] --pull-url <URL> --push-url <URL>` — bootstrap
 //!   a user timeline repository (the first one created becomes the default).
+//! * `tl crypto --pqp|--gpg [--generate]` — generate or inspect keys for the
+//!   active repository.
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
 //! * `tl git <ARGS>...` — run raw `git` commands in the active repository's
 //!   timeline, propagating the exit code.
@@ -77,6 +79,8 @@ struct Cli {
 enum Command {
     /// Create the local user timeline repository.
     Create(CreateArgs),
+    /// Generate or inspect keys for the active repository.
+    Crypto(CryptoArgs),
     /// Follow another user's timeline.
     Follow(FollowArgs),
     /// Run raw git commands in the active repository's timeline.
@@ -119,6 +123,21 @@ struct FollowArgs {
     /// Optional local alias for the followed user.
     #[arg(long)]
     alias: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct CryptoArgs {
+    /// Use the post-quantum `pqp` key format (ML-DSA / ML-KEM).
+    #[arg(long)]
+    pqp: bool,
+    /// Use the classic OpenPGP `gpg` key format.
+    #[arg(long)]
+    gpg: bool,
+    /// Generate a new keypair, store it in the keyring, publish the public key
+    /// in `PUBKEY` inside the timeline, and commit it. Without this flag the
+    /// command only reports the current key status.
+    #[arg(long)]
+    generate: bool,
 }
 
 #[derive(Debug, Args)]
@@ -169,6 +188,9 @@ struct ListArgs {
     /// Character used to render direct messages in the table.
     #[arg(long)]
     kind_message_char: Option<char>,
+    /// Character used to render published-key commits in the table.
+    #[arg(long)]
+    kind_key_char: Option<char>,
     /// Character used to render signed messages in the table.
     #[arg(long)]
     kind_signed_char: Option<char>,
@@ -359,6 +381,12 @@ fn run() -> Result<ExitCode> {
                 })?
                 .to_string();
             commands::create::run(&git, &paths, &mut config, &repo, &pull_url, &push_url)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Crypto(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            let format = resolve_crypto_format(args.pqp, args.gpg)?;
+            commands::crypto::run(&git, &paths, &config, &repo, format, args.generate)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Follow(args) => {
@@ -570,9 +598,35 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
         args.kind_reply_char.or(config.list.kind_reply_char),
         args.kind_repost_char.or(config.list.kind_repost_char),
         args.kind_message_char.or(config.kind_message_char()),
+        args.kind_key_char.or(config.kind_key_char()),
         args.kind_signed_char.or(config.list.kind_signed_char),
         args.user_char.or(config.list.user_char),
     )
+}
+
+/// Resolve the key format requested by `tl crypto`.
+///
+/// Exactly one of `--pqp` or `--gpg` must be given.
+///
+/// # Arguments
+///
+/// * `pqp` — whether `--pqp` was given.
+/// * `gpg` — whether `--gpg` was given.
+///
+/// # Returns
+///
+/// The requested format, or an error when zero or both flags were given.
+fn resolve_crypto_format(pqp: bool, gpg: bool) -> Result<tl::keyring::SigFormat> {
+    match (pqp, gpg) {
+        (true, false) => Ok(tl::keyring::SigFormat::Pqp),
+        (false, true) => Ok(tl::keyring::SigFormat::Pgp),
+        (false, false) => Err(anyhow::anyhow!(
+            "`tl crypto` requires one of `--pqp` or `--gpg`"
+        )),
+        (true, true) => Err(anyhow::anyhow!(
+            "`tl crypto` accepts only one of `--pqp` or `--gpg`"
+        )),
+    }
 }
 
 /// Resolve the per-field table colors and the master color switch.
@@ -800,5 +854,23 @@ mod tests {
     fn resolve_list_format_rejects_unknown_config_value() {
         let err = resolve_list_format(None, Some("xml")).unwrap_err();
         assert!(err.to_string().contains("invalid `[list] format`"));
+    }
+
+    #[test]
+    fn resolve_crypto_format_requires_one_flag() {
+        assert_eq!(
+            resolve_crypto_format(true, false).unwrap(),
+            tl::keyring::SigFormat::Pqp
+        );
+        assert_eq!(
+            resolve_crypto_format(false, true).unwrap(),
+            tl::keyring::SigFormat::Pgp
+        );
+        let err = resolve_crypto_format(false, false).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("requires one of `--pqp` or `--gpg`"));
+        let err = resolve_crypto_format(true, true).unwrap_err();
+        assert!(err.to_string().contains("only one of `--pqp` or `--gpg`"));
     }
 }

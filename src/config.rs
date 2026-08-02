@@ -282,6 +282,10 @@ pub struct List {
     ///
     /// The CLI `--kind-message-char` flag overrides this value.
     pub kind_message_char: Option<char>,
+    /// Character used to render published-key commits in the table.
+    ///
+    /// The CLI `--kind-key-char` flag overrides this value.
+    pub kind_key_char: Option<char>,
     /// Character used to render signed messages in the table.
     ///
     /// The CLI `--kind-signed-char` flag overrides this value.
@@ -468,6 +472,15 @@ impl Config {
         self.list.kind_message_char
     }
 
+    /// The character configured to render published-key commits in `tl list`.
+    ///
+    /// # Returns
+    ///
+    /// `Some(char)` when set in the config file, `None` otherwise.
+    pub fn kind_key_char(&self) -> Option<char> {
+        self.list.kind_key_char
+    }
+
     /// The path to the `pqp` binary used for signing.
     ///
     /// # Returns
@@ -637,6 +650,7 @@ mod tests {
             "kind_reply_char",
             "kind_repost_char",
             "kind_message_char",
+            "kind_key_char",
             "kind_signed_char",
             "user_char",
             "color",
@@ -688,6 +702,7 @@ mod tests {
         full.list.kind_reply_char = Some('R');
         full.list.kind_repost_char = Some('B');
         full.list.kind_message_char = Some('M');
+        full.list.kind_key_char = Some('K');
         full.list.kind_signed_char = Some('S');
         full.list.user_char = Some('@');
         full.list.color = Some(true);
@@ -742,6 +757,8 @@ mod tests {
         assert_eq!(round.list.kind_repost_char, Some('B'));
         assert_eq!(round.list.kind_message_char, Some('M'));
         assert_eq!(round.kind_message_char(), Some('M'));
+        assert_eq!(round.list.kind_key_char, Some('K'));
+        assert_eq!(round.kind_key_char(), Some('K'));
         assert_eq!(round.list.kind_signed_char, Some('S'));
         assert_eq!(round.list.user_char, Some('@'));
         assert_eq!(round.list.color, Some(true));

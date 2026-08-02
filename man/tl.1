@@ -40,6 +40,44 @@ Sets a repository-local git identity
 .RB ( user.name ", " user.email )
 derived from the user id (the SHA3 digest of the pull URL) so that posting
 works without a global git configuration.
+.SS crypto
+Generate or inspect the asymmetric keypair of the active repository. Exactly
+one of
+.B \-\-pqp
+or
+.B \-\-gpg
+is required.
+.PP
+With
+.B \-\-generate
+a new keypair is generated into the tl-owned private keyring (under the data
+directory) and the public key is exported into
+.B PUBKEY
+(and the format-specific
+.B PQPKEY
+or
+.B PGPKEY
+) at the root of the timeline and committed with a
+.BI "key " KEY\-ID
+subject, so other users can fetch it and encrypt messages to you. Without
+.B \-\-generate
+the command prints whether the private key is available and whether the public
+key is published, together with key details reported by the underlying tool.
+.TP
+.B \-\-pqp
+Use the post-quantum
+.B pqp
+key format (ML-DSA / ML-KEM).
+.TP
+.B \-\-gpg
+Use the classic OpenPGP
+.B gpg
+key format.
+.TP
+.B \-\-generate
+Generate a new keypair, store it in the keyring, publish the public key in
+.B PUBKEY
+inside the timeline, and commit it.
 .SS follow
 Follow another user's timeline by adding it as a submodule under
 .BR FOLLOW/<sha3-of-url> .
@@ -65,9 +103,9 @@ number of followed users.
 .SS list
 List posts from the active repository's timeline and the users it follows,
 oldest first. Each message shows its type (\(lqpost\(rq, \(lqfollow\(rq,
-\(lqreply\(rq, \(lqrepost\(rq or \(lqmessage\(rq), inferred from the commit
-subject, and is prefixed with a sequential id (1-based, oldest first) that can
-be used later to reference the post.
+\(lqreply\(rq, \(lqrepost\(rq, \(lqmessage\(rq or \(lqkey\(rq), inferred from
+the commit subject, and is prefixed with a sequential id (1-based, oldest
+first) that can be used later to reference the post.
 .PP
 Direct messages sent to a followed user live on a branch named with that
 user's SHA3 id inside the active timeline, and messages received live on a
@@ -135,6 +173,10 @@ Character used to render reposts in the table (default
 Character used to render direct messages in the table (default
 .BR ✉ ).
 .TP
+.BI "\-\-kind\-key\-char " CHAR
+Character used to render published-key commits in the table (default
+.BR 🔑 ).
+.TP
 .BI "\-\-kind\-signed\-char " CHAR
 Character used to render signed messages in the table (default
 .BR ✹ ).
@@ -149,9 +191,10 @@ Signed posts are flagged in the table: the kind name becomes
 .BR post+signed ,
 .BR follow+signed ,
 .BR reply+signed ,
-.BR repost+signed
+.BR repost+signed ,
+.BR message+signed
 or
-.BR message+signed ,
+.BR key+signed ,
 and the
 .B kind_char
 column shows the signed character followed by the kind character (e.g.
@@ -386,9 +429,16 @@ The git repository for a named repository. Inside it, the
 .B FOLLOW/
 folder holds submodules of followed users, the
 .B ATTACH/
-folder holds files attached to posts, and the
+folder holds files attached to posts, the
 .B REPOST/
-folder holds the encapsulated original commit object of each repost.
+folder holds the encapsulated original commit object of each repost, and the
+.B PUBKEY
+file (plus the format-specific
+.B PQPKEY
+or
+.B PGPKEY
+) holds the public key published by
+.BR "tl crypto" .
 Direct messages live on git branches: one
 .B refs/heads/<sha3-of-user>
 branch per followed user (sent messages) and, inside each followed timeline,
@@ -424,6 +474,7 @@ The
 .B [list]
 section tunes the table output (kind characters including
 .BR kind_message_char ,
+.BR kind_key_char ,
 colors, date format), and the
 .B [post] ,
 .B [reply]

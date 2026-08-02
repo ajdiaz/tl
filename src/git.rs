@@ -41,6 +41,9 @@ pub const REPOST_PREFIX: &str = "repost ";
 /// The prefix marking a commit subject as a direct message.
 pub const MESSAGE_PREFIX: &str = "message ";
 
+/// The prefix marking a commit subject as a published public key.
+pub const KEY_PREFIX: &str = "key ";
+
 /// The separator between the repo id and the commit id inside a message id.
 pub const MSG_ID_SEP: char = ':';
 
@@ -58,16 +61,18 @@ pub enum PostKind {
     /// A direct message to a followed user (commit subject starts with
     /// `message <recipient-id>` and lives on a per-recipient branch).
     Message,
+    /// A published public key (commit subject starts with `key <key-id>`).
+    Key,
 }
 
 impl PostKind {
     /// Infer the message kind from its commit subject.
     ///
     /// Follows are committed with a subject of the form `follow <url>`, replies
-    /// with `reply <id> <text>`, reposts with `repost <id> <text>` and direct
-    /// messages with `message <recipient-id> <ciphertext>`, so any subject
-    /// starting with those prefixes gets the matching kind; everything else is
-    /// a post.
+    /// with `reply <id> <text>`, reposts with `repost <id> <text>`, direct
+    /// messages with `message <recipient-id> <ciphertext>` and published keys
+    /// with `key <key-id>`, so any subject starting with those prefixes gets
+    /// the matching kind; everything else is a post.
     ///
     /// # Arguments
     ///
@@ -85,6 +90,8 @@ impl PostKind {
             PostKind::Repost
         } else if message.starts_with(MESSAGE_PREFIX) {
             PostKind::Message
+        } else if message.starts_with(KEY_PREFIX) {
+            PostKind::Key
         } else {
             PostKind::Post
         }
@@ -99,6 +106,7 @@ impl fmt::Display for PostKind {
             PostKind::Reply => write!(f, "reply"),
             PostKind::Repost => write!(f, "repost"),
             PostKind::Message => write!(f, "message"),
+            PostKind::Key => write!(f, "key"),
         }
     }
 }
@@ -265,6 +273,27 @@ pub fn message_text(subject: &str) -> Option<&str> {
     }
 }
 
+/// Extract the visible text of a published-key commit, without the `key `
+/// prefix.
+///
+/// A key subject has the form `key <key-id>`; the prefix is used only to mark
+/// the kind, so this returns the key id for display.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The key id, or `None` when the subject is not a key commit.
+pub fn key_text(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(KEY_PREFIX)?;
+    if rest.is_empty() {
+        return None;
+    }
+    Some(rest.trim())
+}
+
 /// Header name used to embed a message signature in a commit object.
 ///
 /// Matches git's own `gpgsig` header (used for PGP, SSH and X.509 signatures)
@@ -383,9 +412,10 @@ impl Commit {
     /// For replies the `reply <id>` link prefix (the `sha3:<commit>` parent
     /// reference) is hidden — it is only used to build the thread — so this
     /// returns just the reply text. Likewise, reposts hide the `repost <id>`
-    /// reference to the original and show only the shared text, and direct
+    /// reference to the original and show only the shared text, direct
     /// messages hide the `message <recipient-id>` routing prefix and show the
-    /// payload (the base64 ciphertext). For every other kind the full subject
+    /// payload (the base64 ciphertext), and key commits hide the `key `
+    /// kind prefix and show the key id. For every other kind the full subject
     /// is returned.
     ///
     /// # Returns
@@ -395,6 +425,7 @@ impl Commit {
         reply_text(&self.message)
             .or_else(|| repost_text(&self.message))
             .or_else(|| message_text(&self.message))
+            .or_else(|| key_text(&self.message))
             .unwrap_or(&self.message)
     }
 }
@@ -1305,6 +1336,10 @@ mod tests {
             PostKind::from_message("repost abc123:def456 nice point"),
             PostKind::Repost
         );
+        assert_eq!(
+            PostKind::from_message("key a1b2c3d4e5f6a7b8"),
+            PostKind::Key
+        );
         assert_eq!(PostKind::from_message("hello world"), PostKind::Post);
         assert_eq!(PostKind::from_message("followme"), PostKind::Post);
         assert_eq!(PostKind::from_message(""), PostKind::Post);
@@ -1344,6 +1379,7 @@ mod tests {
         assert_eq!(PostKind::Follow.to_string(), "follow");
         assert_eq!(PostKind::Reply.to_string(), "reply");
         assert_eq!(PostKind::Repost.to_string(), "repost");
+        assert_eq!(PostKind::Key.to_string(), "key");
     }
 
     #[test]
@@ -1433,6 +1469,22 @@ mod tests {
         assert_eq!(reply.display_message(), "nice one");
         assert_eq!(post.display_message(), "a normal post");
         assert_eq!(repost.display_message(), "boosted this");
+    }
+
+    #[test]
+    fn key_text_strips_prefix() {
+        assert_eq!(key_text("key a1b2c3d4e5f6a7b8"), Some("a1b2c3d4e5f6a7b8"));
+        assert_eq!(key_text("key "), None);
+        assert_eq!(key_text("hello world"), None);
+        let commit = Commit {
+            hash: "h5".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: "key a1b2c3d4e5f6a7b8".into(),
+            signed: false,
+        };
+        assert_eq!(commit.kind(), PostKind::Key);
+        assert_eq!(commit.display_message(), "a1b2c3d4e5f6a7b8");
     }
 
     #[test]

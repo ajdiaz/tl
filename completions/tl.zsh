@@ -4,6 +4,7 @@ _tl() {
     local -a commands
     commands=(
         'create:Create a user timeline repository'
+        'crypto:Generate or inspect keys for a repository'
         'follow:Follow another user timeline'
         'git:Run raw git commands in the repository timeline'
         'info:Show details about a repository timeline'
@@ -40,6 +41,13 @@ _tl() {
                         '--push-url[URL used to push the timeline]:url:' \
                         '--help[Print help information]'
                     ;;
+                crypto)
+                    _arguments \
+                        '--pqp[Use the post-quantum pqp key format]' \
+                        '--gpg[Use the classic OpenPGP gpg key format]' \
+                        '--generate[Generate a new keypair and publish the public key]' \
+                        '--help[Print help information]'
+                    ;;
                 follow)
                     _arguments \
                         '--alias[Optional local alias for the followed user]:alias:' \
@@ -65,6 +73,7 @@ _tl() {
                         '--kind-reply-char[Character used to render replies in the table]:char:' \
                         '--kind-repost-char[Character used to render reposts in the table]:char:' \
                         '--kind-message-char[Character used to render direct messages in the table]:char:' \
+                        '--kind-key-char[Character used to render published-key commits in the table]:char:' \
                         '--kind-signed-char[Character used to render signed messages in the table]:char:' \
                         '--user-char[Character prefixed to the user name/id in the user column]:char:' \
                         '--reply-indent[Spaces to indent each reply nesting level]:N:' \

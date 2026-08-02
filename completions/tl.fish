@@ -11,6 +11,10 @@ complete -c tl -n '__fish_use_subcommand' -l force-color -d 'Always emit ANSI co
 complete -c tl -n '__fish_seen_subcommand_from create' -l pull-url -r -d 'URL used to pull the timeline'
 complete -c tl -n '__fish_seen_subcommand_from create' -l push-url -r -d 'URL used to push the timeline'
 
+complete -c tl -n '__fish_seen_subcommand_from crypto' -l pqp -d 'Use the post-quantum pqp key format'
+complete -c tl -n '__fish_seen_subcommand_from crypto' -l gpg -d 'Use the classic OpenPGP gpg key format'
+complete -c tl -n '__fish_seen_subcommand_from crypto' -l generate -d 'Generate a new keypair and publish the public key'
+
 complete -c tl -n '__fish_seen_subcommand_from follow' -l alias -r -d 'Optional local alias for the followed user'
 
 complete -c tl -n '__fish_seen_subcommand_from post' -l attach -r -d 'File to attach to the post'
@@ -41,6 +45,7 @@ complete -c tl -n '__fish_seen_subcommand_from list' -l kind-follow-char -r -d '
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-reply-char -r -d 'Character used to render replies in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-repost-char -r -d 'Character used to render reposts in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-message-char -r -d 'Character used to render direct messages in the table'
+complete -c tl -n '__fish_seen_subcommand_from list' -l kind-key-char -r -d 'Character used to render published-key commits in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l kind-signed-char -r -d 'Character used to render signed messages in the table'
 complete -c tl -n '__fish_seen_subcommand_from list' -l user-char -r -d 'Character prefixed to the user name/id in the user column'
 complete -c tl -n '__fish_seen_subcommand_from list' -l reply-indent -r -d 'Spaces to indent each reply nesting level'

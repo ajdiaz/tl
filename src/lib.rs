@@ -17,8 +17,8 @@
 //!
 //! ## Commands
 //!
-//! The available commands are `create`, `follow`, `git`, `info`, `list`,
-//! `message`, `post`, `reply`, `repost`, `reset`, `sync` and `verify`.
+//! The available commands are `create`, `crypto`, `follow`, `git`, `info`,
+//! `list`, `message`, `post`, `reply`, `repost`, `reset`, `sync` and `verify`.
 //!
 //! ### `create`
 //!
@@ -40,6 +40,39 @@
 //! `create` also sets a repository-local git identity (`user.name` and
 //! `user.email`) derived from the user id — the SHA3 digest of the pull URL —
 //! so that posting works even without a global git configuration.
+//!
+//! ### `crypto`
+//!
+//! Generates or inspects the asymmetric keypair of the active repository, in
+//! one of two formats (exactly one of `--pqp` or `--gpg` is required):
+//!
+//! * `--pqp` — a post-quantum keypair (ML-DSA / ML-KEM) created with the `pqp`
+//!   binary from the `[sign] program` config.
+//! * `--gpg` — a classic OpenPGP keypair created with the `gpg` binary from the
+//!   `[sign] gpg_program` config.
+//!
+//! With `--generate` a new keypair is generated and stored in the tl-owned
+//! private keyring (see [`paths::Paths::private_keyring`]); the public key is
+//! then exported into `PUBKEY` (and the format-specific `PQPKEY`/`PGPKEY`) at
+//! the root of the timeline and committed with a `key <key-id>` subject, so
+//! other users can fetch it via `tl sync` and encrypt direct messages to you.
+//!
+//! ```text
+//! tl crypto --pqp --generate
+//! tl crypto --pqp
+//! ```
+//!
+//! Without `--generate` the command prints whether the private key is available
+//! in the keyring and whether the public key is published, together with key
+//! details (key id, user id, algorithm, size, fingerprint) reported by the
+//! underlying tool.
+//!
+//! Options:
+//!
+//! * `--pqp` — use the post-quantum `pqp` key format.
+//! * `--gpg` — use the classic OpenPGP `gpg` key format.
+//! * `--generate` — generate a new keypair, store it in the keyring, publish
+//!   the public key in `PUBKEY` inside the timeline, and commit it.
 //!
 //! ### `follow`
 //!
@@ -88,11 +121,12 @@
 //!
 //! Lists posts from the active repository's timeline and, unless `--no-follow`
 //! is given, from every timeline it follows. Posts are sorted oldest-first by
-//! default. Each message shows its type — `post`, `follow`, `reply`, `repost`
-//! or `message` — inferred from the commit subject (a `follow <url>` subject is
-//! a follow, a `reply <id> <text>` subject is a reply, a `repost <id> <text>`
-//! subject is a repost, and a `message <recipient> <payload>` subject is a
-//! direct message).
+//! default. Each message shows its type — `post`, `follow`, `reply`, `repost`,
+//! `message` or `key` — inferred from the commit subject (a `follow <url>`
+//! subject is a follow, a `reply <id> <text>` subject is a reply, a
+//! `repost <id> <text>` subject is a repost, a `message <recipient> <payload>`
+//! subject is a direct message, and a `key <key-id>` subject is a published
+//! public key).
 //!
 //! Direct messages work over git branches: messages **sent** to a followed user
 //! live on a branch named with that user's SHA3 id inside your own timeline
@@ -142,12 +176,13 @@
 //!   width of their widest value so the table aligns vertically.
 //! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
 //!   / `--kind-repost-char <C>` / `--kind-message-char <C>`
-//!   / `--kind-signed-char <C>` — the Unicode character used to render each
-//!   message kind in the table (the `kind_char` field). Defaults are `💬`, `✚`,
-//!   `⤷`, `🔁`, `✉` (message) and `✹` (signed); the `[list]` config values
-//!   `kind_post_char`, `kind_follow_char`, `kind_reply_char`,
-//!   `kind_repost_char`, `kind_message_char` and `kind_signed_char` are used
-//!   when the flags are absent.
+//!   / `--kind-key-char <C>` / `--kind-signed-char <C>` — the Unicode character
+//!   used to render each message kind in the table (the `kind_char` field).
+//!   Defaults are `💬`, `✚`, `⤷`, `🔁`, `✉` (message), `🔑` (key) and `✹`
+//!   (signed); the `[list]` config values `kind_post_char`, `kind_follow_char`,
+//!   `kind_reply_char`, `kind_repost_char`, `kind_message_char`,
+//!   `kind_key_char` and `kind_signed_char` are used when the flags are
+//!   absent.
 //! * `--user-char <C>` — the character prefixed to the user name/id in the
 //!   `user` column (default `@`). The `[list] user_char` config value is used
 //!   when the flag is absent.
@@ -369,10 +404,10 @@
 //! * top-level `default_repo` and `data_dir`
 //! * `[create]`: `pull_url`, `push_url`
 //! * `[list]`: `limit`, `no_follow`, `reverse`, `format`, `fields`,
-//!   `date_format`, `show_orphans`, kind chars (including `kind_message_char`),
-//!   `user_char`, per-field `colors`, `color`, `color_signed_char`,
-//!   `reply_indent`, `color_message_url`, `regex_message_url`, `color_mention`,
-//!   `regex_mention`
+//!   `date_format`, `show_orphans`, kind chars (including `kind_message_char`
+//!   and `kind_key_char`), `user_char`, per-field `colors`, `color`,
+//!   `color_signed_char`, `reply_indent`, `color_message_url`,
+//!   `regex_message_url`, `color_mention`, `regex_mention`
 //! * `[post]`: `sign`, `regex_mention`
 //! * `[reply]`: `sign`
 //! * `[repost]`: `sign`
@@ -394,8 +429,11 @@
 //!             ├── FOLLOW/      # submodules of the users you follow
 //!             │   └── <sha3-url>/  # one folder per followed user
 //!             ├── ATTACH/<post>/   # files attached to a post
-//!             └── REPOST/<commit>/ # encapsulated original of a repost
-//!                 └── original    # the raw shared commit object
+//!             ├── REPOST/<commit>/ # encapsulated original of a repost
+//!             │   └── original    # the raw shared commit object
+//!             ├── PUBKEY           # your public key (published via `tl crypto`)
+//!             ├── PQPKEY           #   post-quantum copy of the public key
+//!             └── PGPKEY           #   OpenPGP copy of the public key
 //! ```
 //!
 //! Direct messages are stored on git branches inside the timelines, never in
@@ -411,8 +449,9 @@
 //! * Message kinds: a commit subject starting with `follow ` is a [`git::PostKind::Follow`],
 //!   a `reply <id> <text>` subject is a [`git::PostKind::Reply`], a
 //!   `repost <id> <text>` subject is a [`git::PostKind::Repost`], a
-//!   `message <id> <payload>` subject is a [`git::PostKind::Message`], and
-//!   anything else is a [`git::PostKind::Post`].
+//!   `message <id> <payload>` subject is a [`git::PostKind::Message`], a
+//!   `key <key-id>` subject is a [`git::PostKind::Key`], and anything else is
+//!   a [`git::PostKind::Post`].
 //! * Unique message ids: `sha3(repo_url):<commit>` — see [`git::message_id`].
 //!   Replies and reposts reference their original message by this id in the
 //!   commit subject.

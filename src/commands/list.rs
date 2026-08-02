@@ -121,6 +121,8 @@ pub struct KindChars {
     pub repost: char,
     /// Character for direct messages.
     pub message: char,
+    /// Character for published-key commits.
+    pub key: char,
     /// Character shown for a signed message.
     pub signed: char,
     /// Character prefixed to the user name/id in the user column.
@@ -129,7 +131,8 @@ pub struct KindChars {
 
 impl Default for KindChars {
     /// `💬` for posts, `✚` for follows, `⤷` for replies, `🔁` for reposts,
-    /// `✹` for signed messages and `@` for the user column.
+    /// `✉` for messages, `🔑` for published keys, `✹` for signed messages and
+    /// `@` for the user column.
     fn default() -> Self {
         KindChars {
             post: '💬',
@@ -137,6 +140,7 @@ impl Default for KindChars {
             reply: '⤷',
             repost: '🔁',
             message: '✉',
+            key: '🔑',
             signed: '✹',
             user: '@',
         }
@@ -153,18 +157,21 @@ impl KindChars {
     /// * `reply` — optional override for replies.
     /// * `repost` — optional override for reposts.
     /// * `message` — optional override for direct messages.
+    /// * `key` — optional override for published-key commits.
     /// * `signed` — optional override for signed messages.
     /// * `user` — optional override for the user column prefix.
     ///
     /// # Returns
     ///
     /// The merged character set.
+    #[allow(clippy::too_many_arguments)]
     pub fn from_options(
         post: Option<char>,
         follow: Option<char>,
         reply: Option<char>,
         repost: Option<char>,
         message: Option<char>,
+        key: Option<char>,
         signed: Option<char>,
         user: Option<char>,
     ) -> Self {
@@ -175,6 +182,7 @@ impl KindChars {
             reply: reply.unwrap_or(base.reply),
             repost: repost.unwrap_or(base.repost),
             message: message.unwrap_or(base.message),
+            key: key.unwrap_or(base.key),
             signed: signed.unwrap_or(base.signed),
             user: user.unwrap_or(base.user),
         }
@@ -196,6 +204,7 @@ impl KindChars {
             crate::git::PostKind::Reply => self.reply,
             crate::git::PostKind::Repost => self.repost,
             crate::git::PostKind::Message => self.message,
+            crate::git::PostKind::Key => self.key,
         }
     }
 }
@@ -209,7 +218,7 @@ pub enum Field {
     Date,
     /// Display name of the timeline the post comes from.
     User,
-    /// Message kind: `post`, `follow` or `reply`.
+    /// Message kind: `post`, `follow`, `reply`, `repost`, `message` or `key`.
     Kind,
     /// A single Unicode character representing the message kind.
     KindChar,
@@ -786,6 +795,7 @@ impl JsonPost {
             crate::git::PostKind::Reply => "reply",
             crate::git::PostKind::Repost => "repost",
             crate::git::PostKind::Message => "message",
+            crate::git::PostKind::Key => "key",
         };
         let parent_id = if matches!(
             post.commit.kind(),
@@ -1568,8 +1578,16 @@ mod tests {
             ),
             "⤷"
         );
-        let custom =
-            KindChars::from_options(Some('P'), Some('F'), Some('R'), Some('B'), None, None, None);
+        let custom = KindChars::from_options(
+            Some('P'),
+            Some('F'),
+            Some('R'),
+            Some('B'),
+            None,
+            None,
+            None,
+            None,
+        );
         assert_eq!(
             render_row(
                 &post_p,
@@ -1612,7 +1630,7 @@ mod tests {
         assert_eq!(row, "@main");
 
         // A custom user char replaces the default prefix.
-        let custom = KindChars::from_options(None, None, None, None, None, None, Some('~'));
+        let custom = KindChars::from_options(None, None, None, None, None, None, None, Some('~'));
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1656,7 +1674,7 @@ mod tests {
         assert_eq!(row, "✹💬");
 
         // The signed char is configurable and still precedes the kind char.
-        let custom = KindChars::from_options(None, None, None, None, None, Some('S'), None);
+        let custom = KindChars::from_options(None, None, None, None, None, None, Some('S'), None);
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,

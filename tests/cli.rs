@@ -2242,3 +2242,170 @@ fn list_shows_sent_message_ciphertext() {
     let list = ok(&data, &config, &["list", "--fields", "message"]);
     assert!(list.contains("Q0lQSEVSRUQ="), "list was:\n{list}");
 }
+
+#[test]
+fn crypto_generate_pqp_publishes_pubkey_and_lists_key_kind() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    // A fake `pqp` binary: gen-key creates a marker in the keyring,
+    // list-keys reports the key as JSON, and export writes the public key.
+    let fake_bin = dir.path().join("pqp");
+    std::fs::write(
+        &fake_bin,
+        "#!/bin/sh\n\
+         keyring=\"\"\n\
+         prev=\"\"\n\
+         for a in \"$@\"; do\n\
+           if [ \"$prev\" = \"--keyring-path\" ]; then keyring=\"$a\"; fi\n\
+           prev=\"$a\"\n\
+         done\n\
+         mkdir -p \"$keyring\"\n\
+         case \" $* \" in\n\
+           *\" gen-key \"*) printf 'generated' > \"$keyring/KEYID123\" ;;\n\
+         esac\n\
+         case \" $* \" in\n\
+           *\" list-keys \"*)\n\
+             printf '%s' '[{\"key_id\":\"KEYID123\",\"user_id\":\"u\",\"created_at\":\"2026-08-05T10:00:00+00:00\",\"has_public\":true,\"has_secret\":true,\"type\":\"pub+sec\",\"kem_algorithm\":\"ML-KEM-768\",\"sign_algorithm\":\"ML-DSA-65\",\"compress_algorithm\":\"zstd\",\"expiration_date\":\"2031-08-05\",\"expired\":false,\"fingerprint\":\"f1f2f3f4f5f6f7f8\"}]'\n\
+             ;;\n\
+         esac\n\
+         case \" $* \" in\n\
+           *\" export \"*)\n\
+             out=\"\"\n\
+             prev2=\"\"\n\
+             for a in \"$@\"; do\n\
+               if [ \"$prev2\" = \"-o\" ]; then out=\"$a\"; fi\n\
+               prev2=\"$a\"\n\
+             done\n\
+             printf '%s' 'PUBLIC-KEY-CONTENT' > \"$out\"\n\
+             ;;\n\
+         esac\n\
+         exit 0\n",
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\n",
+            fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    let out = ok(&data, &config, &["crypto", "--pqp", "--generate"]);
+    assert!(out.contains("public key published"), "crypto was:\n{out}");
+
+    // The key files are committed and the subject uses the `key` kind.
+    let timeline = default_timeline(&data);
+    assert_eq!(
+        std::fs::read(timeline.join("PUBKEY")).expect("PUBKEY"),
+        b"PUBLIC-KEY-CONTENT"
+    );
+    assert_eq!(
+        std::fs::read(timeline.join("PQPKEY")).expect("PQPKEY"),
+        b"PUBLIC-KEY-CONTENT"
+    );
+    let subject = git(&timeline, &["log", "--format=%s", "-1"]);
+    assert_eq!(subject.trim(), "key KEYID123");
+
+    // `tl list` shows the commit with the `key` kind and its own char.
+    let list = ok(
+        &data,
+        &config,
+        &[
+            "list",
+            "--fields",
+            "id,kind,kind_char,message",
+            "--kind-key-char",
+            "K",
+        ],
+    );
+    assert!(list.contains("key"), "list was:\n{list}");
+    assert!(list.contains("KEYID123"), "list was:\n{list}");
+    assert!(list.contains("K"), "list was:\n{list}");
+
+    // The private key was written to the tl private keyring.
+    assert!(data
+        .join("keyring")
+        .join("private")
+        .join("pqp")
+        .join("KEYID123")
+        .exists());
+}
+
+#[test]
+fn crypto_status_reports_key_presence() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    let out = ok(&data, &config, &["crypto", "--pqp"]);
+    assert!(out.contains("repo:         default"), "crypto was:\n{out}");
+    assert!(out.contains("format:       pqp"), "crypto was:\n{out}");
+    assert!(out.contains("private key:  absent"), "crypto was:\n{out}");
+    assert!(
+        out.contains("public key:   not published"),
+        "crypto was:\n{out}"
+    );
+}
+
+#[test]
+fn crypto_requires_format_flag() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let out = tl(&data, &config, &["crypto"]);
+    assert!(
+        !out.status.success(),
+        "crypto without a format flag must fail"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("requires one of `--pqp` or `--gpg`"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn crypto_rejects_both_format_flags() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let out = tl(&data, &config, &["crypto", "--pqp", "--gpg"]);
+    assert!(!out.status.success(), "crypto with both flags must fail");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("only one of `--pqp` or `--gpg`"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

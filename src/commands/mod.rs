@@ -3,6 +3,7 @@
 //! Each subcommand lives in its own module:
 //!
 //! * [`create`] — bootstrap the local user timeline repository.
+//! * [`crypto`] — generate and inspect keys for the active repository.
 //! * [`follow`] — subscribe to another user's timeline.
 //! * [`git`] — run raw git commands in the active repository's timeline.
 //! * [`info`] — show details about the local timeline.
@@ -21,6 +22,7 @@
 //! easy to unit-test with in-memory mocks.
 
 pub mod create;
+pub mod crypto;
 pub mod follow;
 pub mod git;
 pub mod info;
