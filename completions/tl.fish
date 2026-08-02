@@ -25,8 +25,7 @@ complete -c tl -n '__fish_seen_subcommand_from reply' -l signer -r -d 'PQP key I
 complete -c tl -n '__fish_seen_subcommand_from verify' -l help -d 'Print help information'
 
 complete -c tl -n '__fish_seen_subcommand_from list' -l limit -r -d 'Show at most N posts'
-complete -c tl -n '__fish_seen_subcommand_from list' -l user-only -d 'Only show posts from your own timeline'
-complete -c tl -n '__fish_seen_subcommand_from list' -l no-follow -d 'Exclude posts from followed timelines'
+complete -c tl -n '__fish_seen_subcommand_from list' -l no-follow -d 'Exclude the followed timelines and the local follow commits'
 complete -c tl -n '__fish_seen_subcommand_from list' -l reverse -d 'Print oldest posts first'
 complete -c tl -n '__fish_seen_subcommand_from list' -l date-format -r -d 'strftime-style format for post dates'
 complete -c tl -n '__fish_seen_subcommand_from list' -l show-orphans -d 'Keep replies whose original message is missing'

@@ -287,7 +287,7 @@
 //!
 //! * top-level `default_repo` and `data_dir`
 //! * `[create]`: `pull_url`, `push_url`
-//! * `[list]`: `limit`, `user_only`, `no_follow`, `reverse`, `format`, `fields`,
+//! * `[list]`: `limit`, `no_follow`, `reverse`, `format`, `fields`,
 //!   `date_format`, `show_orphans`, kind chars, `user_char`, per-field `colors`,
 //!   `color`, `color_signed_char`, `reply_indent`, `color_message_url`,
 //!   `regex_message_url`, `color_mention`, `regex_mention`

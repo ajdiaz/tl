@@ -766,8 +766,9 @@ impl JsonPost {
 pub struct ListOptions {
     /// Maximum number of posts to print (`None` means all).
     pub limit: Option<usize>,
-    /// When `true`, only the local user's posts are listed.
-    pub user_only: bool,
+    /// When `true`, skip the followed timelines AND the local "follow"
+    /// commits, so only the user's own posts and replies are listed.
+    pub no_follow: bool,
     /// When `true`, print oldest posts first.
     pub reverse: bool,
     /// When `true`, keep replies whose parent is missing.
@@ -816,7 +817,7 @@ pub fn run(
         git,
         paths,
         repo_cfg,
-        options.user_only,
+        options.no_follow,
         options.show_orphans,
         repo,
     )?;
@@ -881,7 +882,8 @@ pub fn find_by_id(
 /// * `git` — the git backend.
 /// * `paths` — resolved filesystem layout.
 /// * `repo_cfg` — the active repository's configuration.
-/// * `user_only` — when `true`, skip followed timelines.
+/// * `no_follow` — when `true`, skip followed timelines and the local
+///   "follow" commits so only the user's own posts and replies are listed.
 /// * `show_orphans` — when `true`, keep replies whose parent is missing.
 /// * `repo` — the repository name (used as the local source label).
 ///
@@ -892,11 +894,11 @@ fn ordered_posts(
     git: &dyn Git,
     paths: &Paths,
     repo_cfg: &crate::config::Repo,
-    user_only: bool,
+    no_follow: bool,
     show_orphans: bool,
     repo: &str,
 ) -> Result<Vec<Post>> {
-    let mut posts = collect_posts(git, paths, repo_cfg, user_only, repo)?;
+    let mut posts = collect_posts(git, paths, repo_cfg, no_follow, repo)?;
     thread_posts(&mut posts, show_orphans);
     for (i, post) in posts.iter_mut().enumerate() {
         post.id = i + 1;
@@ -999,7 +1001,8 @@ fn emit_thread(
 /// * `git` — the git backend.
 /// * `paths` — resolved filesystem layout.
 /// * `repo_cfg` — the active repository's configuration.
-/// * `user_only` — when `true`, skip followed timelines.
+/// * `no_follow` — when `true`, skip followed timelines and the local
+///   "follow" commits so only the user's own posts and replies are listed.
 /// * `repo` — the repository name (used as the local source label).
 ///
 /// # Returns
@@ -1009,12 +1012,18 @@ fn collect_posts(
     git: &dyn Git,
     paths: &Paths,
     repo_cfg: &crate::config::Repo,
-    user_only: bool,
+    no_follow: bool,
     repo: &str,
 ) -> Result<Vec<Post>> {
     let mut posts = Vec::new();
     let repo_url = repo_cfg.pull_url.clone();
     for commit in git.log(&paths.timeline(repo))? {
+        // `--no-follow` also hides the local "follow" commits, which record
+        // the act of following another user. Their kind is `Follow` and they
+        // carry no conversation content of their own.
+        if no_follow && commit.kind() == crate::git::PostKind::Follow {
+            continue;
+        }
         posts.push(Post {
             id: 0,
             source: repo.to_string(),
@@ -1024,7 +1033,7 @@ fn collect_posts(
         });
     }
 
-    if !user_only {
+    if !no_follow {
         for dir in list_followed(&paths.follow(repo))? {
             let id = dir
                 .file_name()
@@ -1705,21 +1714,30 @@ mod tests {
     }
 
     #[test]
-    fn list_user_only_skips_followed() {
+    fn list_no_follow_skips_followed() {
         let (paths, config, _dir) = setup(vec!["https://u1.git"]);
-        let git = MockGit::with_commits(vec![commit("02", "mine")]);
+        // Two local commits: a regular "mine" post and a "follow ..." commit
+        // (the latter is what `tl follow` records in the local timeline).
+        let git = MockGit::with_commits(vec![
+            commit("02", "mine"),
+            commit("03", "follow https://u1.git"),
+        ]);
         let posts = run(
             &git,
             &paths,
             &config,
             "main",
             ListOptions {
-                user_only: true,
+                no_follow: true,
                 ..ListOptions::default()
             },
         )
         .expect("run");
+        // Only the local "mine" post is listed: the followed timeline is
+        // skipped AND the local "follow" commit is hidden.
         assert!(posts.iter().all(|p| p.source == "main"));
+        assert!(posts.iter().all(|p| p.commit.message == "mine"));
+        assert_eq!(posts.len(), 1);
     }
 
     #[test]

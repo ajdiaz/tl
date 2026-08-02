@@ -131,14 +131,9 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: no limit (all posts are printed).
 # limit = 20
 
-# Show only posts from the active repository (skip followed timelines). The
-# `--user-only` flag on the command line always enables this.
-#
-# Default: false.
-# user_only = false
-
-# Exclude posts from followed timelines (equivalent to `user_only`). The
-# `--no-follow` flag on the command line always enables this.
+# Exclude the followed timelines and the local "follow" commits so only
+# the user's own posts and replies are listed. The `--no-follow` flag on
+# the command line always enables this.
 #
 # Default: false.
 # no_follow = false

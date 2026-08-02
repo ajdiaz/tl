@@ -126,10 +126,8 @@ struct ListArgs {
     /// Maximum number of posts to print.
     #[arg(long)]
     limit: Option<usize>,
-    /// Only show posts from your own timeline.
-    #[arg(long)]
-    user_only: bool,
-    /// Exclude posts from followed timelines (equivalent to `--user-only`).
+    /// Exclude the followed timelines and the local "follow" commits so only
+    /// the user's own posts and replies are listed.
     #[arg(long)]
     no_follow: bool,
     /// Print newest posts first (the default is oldest first).
@@ -360,12 +358,9 @@ fn run() -> Result<ExitCode> {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             // CLI > config > default (false) for every bool flag.
             let show_orphans = args.show_orphans || config.list.show_orphans.unwrap_or(false);
-            // `--user-only` and `--no-follow` are equivalent: both skip the
-            // followed timelines.
-            let user_only = args.user_only
-                || args.no_follow
-                || config.list.user_only.unwrap_or(false)
-                || config.list.no_follow.unwrap_or(false);
+            // `--no-follow` skips the followed timelines and the local "follow"
+            // commits so only the user's own posts and replies are listed.
+            let no_follow = args.no_follow || config.list.no_follow.unwrap_or(false);
             let reverse = args.reverse || config.list.reverse.unwrap_or(false);
             // CLI > config > default for option values.
             let limit = args.limit.or(config.list.limit);
@@ -377,7 +372,7 @@ fn run() -> Result<ExitCode> {
             };
             let options = commands::list::ListOptions {
                 limit,
-                user_only,
+                no_follow,
                 reverse,
                 show_orphans,
             };

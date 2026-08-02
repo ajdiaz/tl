@@ -261,8 +261,7 @@ Options:
 | Option                 | Description                                             |
 |------------------------|---------------------------------------------------------|
 | `--limit <N>`          | Show at most `N` posts.                                 |
-| `--user-only`          | Only show posts from your own timeline.                 |
-| `--no-follow`          | Exclude posts from followed timelines (equivalent to `--user-only`). |
+| `--no-follow`          | Exclude the followed timelines and the local "follow" commits so only your own posts and replies are listed. |
 | `--reverse`            | Print newest posts first (the default is oldest first). |
 | `--date-format <FMT>`  | `strftime`-style format for post dates. Overrides the config value. |
 | `--show-orphans`       | Keep replies whose original message is missing.         |

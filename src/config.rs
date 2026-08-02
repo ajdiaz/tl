@@ -218,13 +218,8 @@ pub struct List {
     /// The CLI `--limit` flag overrides this value.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// Show only posts from the active repository (skip followed timelines).
-    ///
-    /// The CLI `--user-only` flag, when given, enables this regardless of
-    /// the config value.
-    #[serde(default)]
-    pub user_only: Option<bool>,
-    /// Exclude posts from followed timelines (equivalent to `user_only`).
+    /// Exclude the followed timelines and the local "follow" commits from the
+    /// output so only the user's own posts and replies are listed.
     ///
     /// The CLI `--no-follow` flag, when given, enables this regardless of
     /// the config value.
@@ -599,7 +594,6 @@ mod tests {
             "push_url",
             "date_format",
             "limit",
-            "user_only",
             "no_follow",
             "reverse",
             "format",
@@ -648,7 +642,6 @@ mod tests {
         full.data_dir = Some("/tmp/tl-data".into());
         full.list.date_format = Some("%Y/%m/%d".into());
         full.list.limit = Some(10);
-        full.list.user_only = Some(true);
         full.list.no_follow = Some(true);
         full.list.reverse = Some(true);
         full.list.format = Some("json".into());
@@ -699,7 +692,6 @@ mod tests {
         assert_eq!(round.date_format(), Some("%Y/%m/%d"));
         assert_eq!(round.data_dir(), Some("/tmp/tl-data"));
         assert_eq!(round.list.limit, Some(10));
-        assert_eq!(round.list.user_only, Some(true));
         assert_eq!(round.list.no_follow, Some(true));
         assert_eq!(round.list.reverse, Some(true));
         assert_eq!(round.list.format.as_deref(), Some("json"));

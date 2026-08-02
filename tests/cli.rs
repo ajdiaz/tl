@@ -123,10 +123,14 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("1. "), "list was:\n{list}");
     assert!(list.contains("2. "), "list was:\n{list}");
 
-    // user-only list hides bob's posts.
-    let mine = ok(&data, &config, &["list", "--user-only"]);
+    // --no-follow hides bob's posts AND the local "follow ..." commit.
+    let mine = ok(&data, &config, &["list", "--no-follow"]);
     assert!(mine.contains("hello world"));
     assert!(!mine.contains("bob's first post"), "mine was:\n{mine}");
+    assert!(
+        !mine.contains("✚"),
+        "no-follow should hide follow commits:\n{mine}"
+    );
 }
 
 #[test]
@@ -1065,7 +1069,7 @@ fn list_no_follow_excludes_followed_timelines() {
     assert!(all.contains("bob's first post"), "default:\n{all}");
     assert!(all.contains("my post"), "default:\n{all}");
 
-    // --no-follow hides the followed post.
+    // --no-follow hides the followed post AND the local "follow" commit.
     let only_mine = ok(
         &data,
         &config,
@@ -1075,6 +1079,10 @@ fn list_no_follow_excludes_followed_timelines() {
     assert!(
         !only_mine.contains("bob's first post"),
         "followed post leaked:\n{only_mine}"
+    );
+    assert!(
+        !only_mine.contains("follow /tmp"),
+        "local follow commit leaked:\n{only_mine}"
     );
 }
 

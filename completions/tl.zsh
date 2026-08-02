@@ -52,8 +52,7 @@ _tl() {
                 list)
                     _arguments \
                         '--limit[Show at most N posts]:N:' \
-                        '--user-only[Only show posts from your own timeline]' \
-                        '--no-follow[Exclude posts from followed timelines]' \
+'--no-follow[Exclude the followed timelines and the local follow commits]' \
                         '--reverse[Print newest posts first (the default is oldest first)]' \
                         '--date-format[strftime-style format for post dates]:format:' \
                         '--show-orphans[Keep replies whose original message is missing]' \
