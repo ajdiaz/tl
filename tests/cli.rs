@@ -165,6 +165,41 @@ fn fake_gpg_signing(dir: &Path, identity: &str) -> PathBuf {
     bin
 }
 
+/// Write a fake `pqp` binary for the message encryption pipeline: `list-keys`
+/// reports a recipient key, and `encrypt` writes `CIPHERED` to the `--output`
+/// file.
+fn fake_pqp_message(dir: &Path) -> PathBuf {
+    let bin = dir.join("pqp");
+    std::fs::write(
+        &bin,
+        "#!/bin/sh\n\
+         out=\"\"\n\
+         prev=\"\"\n\
+         for a in \"$@\"; do\n\
+           if [ \"$prev\" = \"--output\" ]; then out=\"$a\"; fi\n\
+           prev=\"$a\"\n\
+         done\n\
+         case \" $* \" in\n\
+           *\" list-keys \"*)\n\
+             printf '%s' '[{\"key_id\":\"RECIPIENT123\",\"user_id\":\"u\",\"created_at\":\"2026-08-05T10:00:00+00:00\",\"has_public\":true,\"has_secret\":false,\"type\":\"pub\",\"kem_algorithm\":\"ML-KEM-768\",\"sign_algorithm\":\"ML-DSA-65\",\"compress_algorithm\":\"zstd\",\"expiration_date\":\"2031-08-05\",\"expired\":false,\"fingerprint\":\"fp\"}]'\n\
+             exit 0 ;;\n\
+         esac\n\
+         case \" $* \" in\n\
+           *\" encrypt \"*)\n\
+             printf '%s' 'CIPHERED' > \"$out\"\n\
+             exit 0 ;;\n\
+         esac\n\
+         exit 0\n",
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    bin
+}
+
 #[test]
 fn full_lifecycle_create_follow_list() {
     let dir = TempDir::new().expect("tempdir");
@@ -1985,26 +2020,9 @@ fn message_sends_encrypted_commit_on_recipient_branch() {
         .into_string()
         .expect("utf8");
 
-    // A fake `pqp` binary: encryption writes `CIPHERED` to the `--output` file.
-    let fake_bin = dir.path().join("pqp");
-    std::fs::write(
-        &fake_bin,
-        "#!/bin/sh\n\
-         out=\"\"\n\
-         prev=\"\"\n\
-         for a in \"$@\"; do\n\
-           if [ \"$prev\" = \"--output\" ]; then out=\"$a\"; fi\n\
-           prev=\"$a\"\n\
-         done\n\
-         printf '%s' 'CIPHERED' > \"$out\"\n\
-         exit 0\n",
-    )
-    .expect("write fake pqp");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
+    // A fake `pqp` binary: list-keys reports a recipient key, encrypt writes
+    // `CIPHERED` to the `--output` file.
+    let fake_bin = fake_pqp_message(dir.path());
 
     // Point [sign] program at the fake binary (PQPKEY selects the pqp backend).
     let cfg_dir = config.parent().unwrap();
@@ -2237,25 +2255,8 @@ fn list_shows_sent_message_ciphertext() {
         .into_string()
         .expect("utf8");
 
-    let fake_bin = dir.path().join("pqp");
-    std::fs::write(
-        &fake_bin,
-        "#!/bin/sh\n\
-         out=\"\"\n\
-         prev=\"\"\n\
-         for a in \"$@\"; do\n\
-           if [ \"$prev\" = \"--output\" ]; then out=\"$a\"; fi\n\
-           prev=\"$a\"\n\
-         done\n\
-         printf '%s' 'CIPHERED' > \"$out\"\n\
-         exit 0\n",
-    )
-    .expect("write fake pqp");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
+    let fake_bin = fake_pqp_message(dir.path());
+
     let cfg_dir = config.parent().unwrap();
     std::fs::create_dir_all(cfg_dir).expect("mkdir");
     std::fs::write(

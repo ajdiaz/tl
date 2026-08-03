@@ -14,11 +14,13 @@
 //! * [`GpgCipher`] — classic OpenPGP encryption via the `gpg` binary.
 //! * [`PqpCipher`] — post-quantum encryption via the `pqp` binary.
 //!
-//! Neither backend ever touches the user's default `gpg`/`pqp` keyrings: the
-//! recipient's public key file is handed directly to the encryption command,
-//! and decryption runs against the tl-owned private keyring.
+//! Neither backend ever touches the user's default `gpg`/`pqp` keyrings. The
+//! `gpg` backend hands the recipient's public key file straight to
+//! `gpg --recipient-file`; the `pqp` backend imports the recipient's `PQPKEY`
+//! into a throwaway keyring and encrypts to it by key id. Decryption always
+//! runs against the tl-owned private keyring.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, Context, Result};
@@ -150,9 +152,12 @@ impl Cipher for GpgCipher {
 
 /// A [`Cipher`] backed by the `pqp` post-quantum binary.
 ///
-/// Encryption hands the recipient's public key file straight to
-/// `pqp encrypt --recipient-file`, so no keyring is touched. Decryption runs
-/// `pqp --keyring-path <dir> decrypt` against the tl-owned private keyring.
+/// Encryption imports the recipient's public key file (`PQPKEY`) into a
+/// throwaway keyring, resolves the key id `pqp` assigned to it, and runs
+/// `pqp --keyring-path <dir> encrypt --recipient <key-id>` — the `pqp` CLI
+/// addresses recipients by key id or user id, not by file. Decryption runs
+/// `pqp --keyring-path <dir> decrypt --no-passphrase` against the tl-owned
+/// private keyring.
 ///
 /// # Fields
 ///
@@ -188,19 +193,43 @@ impl Cipher for PqpCipher {
         let dir = tempdir().context("cannot create temp dir")?;
         let input = dir.path().join("plaintext");
         let output = dir.path().join("ciphertext");
+        let keyring = dir.path().join("keyring");
         write_file(&input, plaintext)?;
 
-        let status = Command::new(&self.program)
-            .arg("encrypt")
-            .arg("--recipient-file")
+        // `pqp` encrypts to a key in a keyring, never to a raw key file, so
+        // the recipient's public key is imported into a dedicated keyring and
+        // addressed by the key id `pqp` assigns on import. The tool's chatter
+        // is captured and discarded; only errors surface.
+        let import = Command::new(&self.program)
+            .arg("--keyring-path")
+            .arg(&keyring)
+            .args(["import", "--dont-ask-confirmation"])
             .arg(key_file)
-            .arg("--output")
+            .output()
+            .with_context(|| format!("cannot run `{}`", self.program))?;
+        if !import.status.success() {
+            bail!(
+                "`{} import` failed: {}",
+                self.program,
+                stderr_text(&import.stderr)
+            );
+        }
+        let recipient = pqp_key_id(&self.program, &keyring)?;
+
+        let encrypt = Command::new(&self.program)
+            .arg("--keyring-path")
+            .arg(&keyring)
+            .args(["encrypt", "--recipient", &recipient, "--output"])
             .arg(&output)
             .arg(&input)
-            .status()
+            .output()
             .with_context(|| format!("cannot run `{}`", self.program))?;
-        if !status.success() {
-            bail!("`{} encrypt` failed", self.program);
+        if !encrypt.status.success() {
+            bail!(
+                "`{} encrypt` failed: {}",
+                self.program,
+                stderr_text(&encrypt.stderr)
+            );
         }
         std::fs::read(&output).context("cannot read ciphertext")
     }
@@ -208,21 +237,84 @@ impl Cipher for PqpCipher {
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
         let dir = tempdir().context("cannot create temp dir")?;
         let input = dir.path().join("ciphertext");
+        let output = dir.path().join("plaintext");
         write_file(&input, ciphertext)?;
 
-        let output = Command::new(&self.program)
+        // `pqp` writes the decrypted payload to the `--output` file rather
+        // than stdout; the keys are created without a passphrase, so
+        // `--no-passphrase` avoids a TTY prompt. Tool chatter is discarded.
+        let decrypt = Command::new(&self.program)
             .arg("--keyring-path")
             .arg(&self.keyring)
-            .arg("decrypt")
+            .args(["decrypt", "--no-passphrase", "--output"])
+            .arg(&output)
             .arg(&input)
             .output()
             .with_context(|| format!("cannot run `{}`", self.program))?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("`{} decrypt` failed: {}", self.program, stderr.trim());
+        if !decrypt.status.success() {
+            bail!(
+                "`{} decrypt` failed: {}",
+                self.program,
+                stderr_text(&decrypt.stderr)
+            );
         }
-        Ok(output.stdout)
+        std::fs::read(&output).context("cannot read plaintext")
     }
+}
+
+/// Trimmed stderr text for error messages, or a placeholder when empty.
+///
+/// # Arguments
+///
+/// * `stderr` — the captured standard-error bytes.
+///
+/// # Returns
+///
+/// The trimmed error text, or `"no error detail"` when empty.
+fn stderr_text(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr).trim().to_string();
+    if text.is_empty() {
+        "no error detail".to_string()
+    } else {
+        text
+    }
+}
+
+/// The key id `pqp` assigned to the (single) key in a keyring.
+///
+/// Used right after importing a recipient's public key into a throwaway
+/// keyring: the freshly imported key is the only entry, and `pqp encrypt`
+/// needs its id.
+///
+/// # Arguments
+///
+/// * `program` — path to the `pqp` binary.
+/// * `keyring` — the keyring to list.
+///
+/// # Returns
+///
+/// The key id, or an error when `list-keys` fails or reports no key.
+fn pqp_key_id(program: &str, keyring: &Path) -> Result<String> {
+    let output = Command::new(program)
+        .arg("--keyring-path")
+        .arg(keyring)
+        .args(["list-keys", "--format", "json"])
+        .output()
+        .with_context(|| format!("cannot run `{program}`"))?;
+    if !output.status.success() {
+        bail!("`{program} list-keys` failed");
+    }
+    let json: serde_json::Value =
+        serde_json::from_slice(&output.stdout).context("cannot parse `pqp list-keys` output")?;
+    let key_id = json
+        .as_array()
+        .and_then(|keys| keys.first())
+        .and_then(|key| key.get("key_id"))
+        .and_then(|id| id.as_str())
+        .ok_or_else(|| {
+            anyhow::anyhow!("no key found after importing the recipient's public key")
+        })?;
+    Ok(key_id.to_string())
 }
 
 /// Write bytes to a file, failing on any I/O error.
@@ -247,11 +339,15 @@ mod tests {
     /// Write an executable fake `gpg`/`pqp` binary that records its arguments
     /// to `log`.
     ///
-    /// * `encrypt` (`--recipient-file` / `--output`) writes a canned ciphertext
-    ///   to the `--output` file and exits 0.
-    /// * `decrypt` (`--decrypt` or `decrypt`) prints the canned plaintext to
-    ///   stdout and exits 0, but only when the private keyring directory holds
-    ///   a marker key (simulating a user secret key being present).
+    /// * `import` / `--import` — touch a marker key in the keyring.
+    /// * `list-keys` — report a single key `RECIPIENT123` as JSON.
+    /// * `encrypt` / `--recipient-file` — write `CIPHERED` to the `--output`
+    ///   file.
+    /// * `decrypt` (pqp) — write `PLAIN TEXT` to the `--output` file.
+    /// * `--decrypt` (gpg) — print `PLAIN TEXT` to stdout.
+    ///
+    /// The decrypt variants only succeed when the private keyring directory
+    /// holds a marker key (simulating a user secret key being present).
     ///
     /// # Arguments
     ///
@@ -278,16 +374,40 @@ mod tests {
                fi\n\
                prev=\"$a\"\n\
              done\n\
+             mkdir -p \"$keydir\"\n\
              case \" $* \" in\n\
-               *\" --recipient-file \"*|*\" encrypt \"*)\n\
+               *\" import \"*|*\" --import \"*)\n\
+                 echo 'key' > \"$keydir/imported-key\"\n\
+                 exit 0 ;;\n\
+             esac\n\
+             case \" $* \" in\n\
+               *\" list-keys \"*)\n\
+                 printf '%s' '[{{\"key_id\":\"RECIPIENT123\",\"user_id\":\"u\",\"created_at\":\"2026-08-05T10:00:00+00:00\",\"has_public\":true,\"has_secret\":false,\"type\":\"pub\",\"kem_algorithm\":\"ML-KEM-768\",\"sign_algorithm\":\"ML-DSA-65\",\"compress_algorithm\":\"zstd\",\"expiration_date\":\"2031-08-05\",\"expired\":false,\"fingerprint\":\"fp\"}}]'\n\
+                 exit 0 ;;\n\
+             esac\n\
+             case \" $* \" in\n\
+               *\" encrypt \"*|*\" --recipient-file \"*)\n\
                  printf '%s' 'CIPHERED' > \"$out\"\n\
                  exit 0 ;;\n\
              esac\n\
-             if [ -n \"$(ls -A \"$keydir\" 2>/dev/null)\" ]; then\n\
-               printf '%s' 'PLAIN TEXT'\n\
-               exit 0\n\
-             fi\n\
-             echo 'no private key available' >&2\n\
+             case \" $* \" in\n\
+               *\" decrypt \"*)\n\
+                 if [ -n \"$(ls -A \"$keydir\" 2>/dev/null)\" ]; then\n\
+                   printf '%s' 'PLAIN TEXT' > \"$out\"\n\
+                   exit 0\n\
+                 fi\n\
+                 echo 'no private key available' >&2\n\
+                 exit 1 ;;\n\
+             esac\n\
+             case \" $* \" in\n\
+               *\" --decrypt \"*)\n\
+                 if [ -n \"$(ls -A \"$keydir\" 2>/dev/null)\" ]; then\n\
+                   printf '%s' 'PLAIN TEXT'\n\
+                   exit 0\n\
+                 fi\n\
+                 echo 'no private key available' >&2\n\
+                 exit 1 ;;\n\
+             esac\n\
              exit 1\n",
             log = log.display()
         );
@@ -313,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn pqp_encrypts_to_recipient_key_file() {
+    fn pqp_encrypts_by_importing_recipient_key() {
         let dir = tempdir().expect("tempdir");
         let log_path = dir.path().join("calls.log");
         let program = fake_tool(dir.path(), &log_path);
@@ -323,8 +443,13 @@ mod tests {
         let out = cipher.encrypt(b"hello", &key).expect("encrypt");
         assert_eq!(out, b"CIPHERED");
         let calls = log(&log_path);
+        // The recipient key is imported, its id resolved, and encryption
+        // addressed by `--recipient` — not by a raw key file.
+        assert!(calls.contains("import"), "calls:\n{calls}");
+        assert!(calls.contains("list-keys"), "calls:\n{calls}");
         assert!(calls.contains("encrypt"), "calls:\n{calls}");
-        assert!(calls.contains("--recipient-file"), "calls:\n{calls}");
+        assert!(calls.contains("--recipient"), "calls:\n{calls}");
+        assert!(calls.contains("RECIPIENT123"), "calls:\n{calls}");
     }
 
     #[test]

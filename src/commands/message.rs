@@ -186,9 +186,10 @@ mod tests {
         (paths, config, id)
     }
 
-    /// Write an executable fake `gpg`/`pqp` binary: encryption writes `CIPHERED`
-    /// to the `--output` file, and decrypt prints `PLAIN TEXT` when the private
-    /// keyring holds a key. Invocations are recorded in `log`.
+    /// Write an executable fake `gpg`/`pqp` binary. `list-keys` reports a key
+    /// `RECIPIENT123`, encryption writes `CIPHERED` to the `--output` file, and
+    /// decrypt prints `PLAIN TEXT` when the private keyring holds a key.
+    /// Invocations are recorded in `log`.
     fn fake_tool(dir: &Path, log: &Path) -> PathBuf {
         let path = dir.join("fake-tool");
         let script = format!(
@@ -203,7 +204,12 @@ mod tests {
                prev=\"$a\"\n\
              done\n\
              case \" $* \" in\n\
-               *\" --recipient-file \"*|*\" encrypt \"*)\n\
+               *\" list-keys \"*)\n\
+                 printf '%s' '[{{\"key_id\":\"RECIPIENT123\",\"user_id\":\"u\",\"created_at\":\"2026-08-05T10:00:00+00:00\",\"has_public\":true,\"has_secret\":false,\"type\":\"pub\",\"kem_algorithm\":\"ML-KEM-768\",\"sign_algorithm\":\"ML-DSA-65\",\"compress_algorithm\":\"zstd\",\"expiration_date\":\"2031-08-05\",\"expired\":false,\"fingerprint\":\"fp\"}}]'\n\
+                 exit 0 ;;\n\
+             esac\n\
+             case \" $* \" in\n\
+               *\" encrypt \"*|*\" --recipient-file \"*)\n\
                  printf '%s' 'CIPHERED' > \"$out\"\n\
                  exit 0 ;;\n\
              esac\n\
@@ -361,6 +367,52 @@ mod tests {
         std::fs::write(paths.follow("main").join(&id).join("PGPKEY"), b"k").expect("write");
         let (format, _) = recipient_key(&paths, "main", &id).expect("key");
         assert_eq!(format, SigFormat::Pqp);
+    }
+
+    #[test]
+    fn resolve_recipient_accepts_alias() {
+        let url = "https://example.com/bob.git";
+        let id = user_id(url);
+        let mut repo_cfg = Repo::default();
+        repo_cfg.add_following(&id, url);
+        repo_cfg.set_alias(&id, "bob");
+        // The alias, the raw id and the pull URL all resolve to the id.
+        assert_eq!(resolve_recipient(&repo_cfg, "bob"), Some(id.clone()));
+        assert_eq!(resolve_recipient(&repo_cfg, &id), Some(id.clone()));
+        assert_eq!(resolve_recipient(&repo_cfg, url), Some(id.clone()));
+        assert_eq!(resolve_recipient(&repo_cfg, "stranger"), None);
+    }
+
+    #[test]
+    fn sends_to_recipient_by_alias() {
+        let dir = tempdir().expect("tempdir");
+        let (paths, mut config, id) = setup(&dir, "https://example.com/bob.git");
+        config.repo_mut("main").expect("repo").set_alias(&id, "bob");
+        let tool = fake_tool(dir.path(), &dir.path().join("calls.log"));
+        config.sign.program = Some(tool.to_string_lossy().into_owned());
+        std::fs::write(paths.follow("main").join(&id).join("PQPKEY"), b"pubkey")
+            .expect("write PQPKEY");
+
+        let git = MockGit::new();
+        run(&git, &paths, &config, "main", "bob", "hi bob").expect("run");
+
+        let payload = base64::engine::general_purpose::STANDARD.encode(b"CIPHERED");
+        let subject = format!("{MESSAGE_PREFIX}{id} {payload}");
+        let calls = git.calls();
+        let timeline = paths.timeline("main");
+        // The message is committed to the recipient's id branch with the id in
+        // the subject — never the alias.
+        assert!(
+            calls.contains(&format!(
+                "update_ref_branch:{}:{id}:unsigned123",
+                timeline.display()
+            )),
+            "calls:\n{calls:?}"
+        );
+        assert!(
+            calls.iter().any(|c| c.contains(&subject)),
+            "calls:\n{calls:?}"
+        );
     }
 
     #[test]
