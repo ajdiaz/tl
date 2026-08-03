@@ -850,9 +850,17 @@ fn repost_followed_post_reads_from_submodule() {
         &["follow", &remote.to_string_lossy(), "--alias", "bob"],
     );
 
-    // Repost bob's post (id 2 in default ordering: 1 is the local "follow"
-    // commit, 2 is bob's post). The original is read from the submodule.
-    ok(&data, &config, &["repost", "2"]);
+    // Repost bob's post. The local "follow" commit and bob's post can share a
+    // timestamp (and thus a sort position), so locate bob's post by its
+    // message instead of assuming a fixed id. The original is read from the
+    // submodule.
+    let list = ok(&data, &config, &["list", "--fields", "id,message"]);
+    let bob_line = list
+        .lines()
+        .find(|l| l.contains("bob's first post"))
+        .expect("bob's post is listed");
+    let bob_post_id = bob_line.split('.').next().expect("id").trim();
+    ok(&data, &config, &["repost", bob_post_id]);
     let bob_id = tl::ids::user_id(&remote.to_string_lossy());
     let sub = timeline.join("FOLLOW").join(&bob_id);
     let bob_hash = git(&sub, &["rev-parse", "HEAD"]).trim().to_string();

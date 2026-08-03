@@ -42,14 +42,21 @@ pub trait Signer {
 
 /// A [`Signer`] that delegates to the `pqp` command-line tool.
 ///
+/// All operations run against a tl-owned private keyring (see
+/// [`crate::paths::Paths::private_keyring`]) via the global
+/// `--keyring-path` flag, so the user's default `pqp` keyring is never
+/// touched.
+///
 /// # Fields
 ///
 /// * `program` — path to the `pqp` binary (default `pqp`).
 /// * `key` — the PQP key ID or user ID used to sign.
+/// * `keyring` — the tl-owned private keyring holding the key.
 #[derive(Debug, Clone)]
 pub struct PqpSigner {
     program: String,
     key: String,
+    keyring: PathBuf,
 }
 
 impl PqpSigner {
@@ -59,14 +66,16 @@ impl PqpSigner {
     ///
     /// * `program` — path to the `pqp` binary.
     /// * `key` — the PQP key ID or user ID to sign with.
+    /// * `keyring` — the tl-owned private keyring holding the key.
     ///
     /// # Returns
     ///
     /// The configured signer.
-    pub fn new(program: &str, key: &str) -> Self {
+    pub fn new(program: &str, key: &str, keyring: PathBuf) -> Self {
         Self {
             program: program.to_string(),
             key: key.to_string(),
+            keyring,
         }
     }
 
@@ -88,6 +97,8 @@ impl Signer for PqpSigner {
         write_file(&input, payload)?;
 
         let status = Command::new(&self.program)
+            .arg("--keyring-path")
+            .arg(&self.keyring)
             .args(["sign", "-u", &self.key, "-o"])
             .arg(&output)
             .args(["--no-passphrase", "--allow-expired"])
@@ -108,6 +119,8 @@ impl Signer for PqpSigner {
         write_file(&input, payload)?;
 
         let output = Command::new(&self.program)
+            .arg("--keyring-path")
+            .arg(&self.keyring)
             .arg("verify")
             .arg(&sig_file)
             .arg(&input)
@@ -344,5 +357,63 @@ mod tests {
         let calls = std::fs::read_to_string(&log).expect("read log");
         assert!(calls.contains("--verify"), "calls:\n{calls}");
         assert!(calls.contains("--homedir"), "calls:\n{calls}");
+    }
+
+    /// Write an executable fake `pqp` binary that records its arguments to
+    /// `log`. `sign` writes `PQPSIG` to the `-o` output; `verify` succeeds.
+    fn fake_pqp(dir: &Path, log: &Path) -> PathBuf {
+        let bin = dir.join("fake-pqp");
+        let script = format!(
+            "#!/bin/sh\n\
+             echo \"$@\" >> \"{log}\"\n\
+             out=\"\"\n\
+             prev=\"\"\n\
+             for a in \"$@\"; do\n\
+               if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi\n\
+               prev=\"$a\"\n\
+             done\n\
+             case \" $* \" in\n\
+               *\" sign \"*)\n\
+                 printf '%s' 'PQPSIG' > \"$out\"\n\
+                 exit 0 ;;\n\
+               *\" verify \"*) exit 0 ;;\n\
+             esac\n\
+             exit 1\n",
+            log = log.display()
+        );
+        std::fs::write(&bin, script).expect("write fake pqp");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod fake pqp");
+        }
+        bin
+    }
+
+    #[test]
+    fn pqp_signer_signs_and_verifies_against_private_keyring() {
+        let dir = tempdir().expect("tempdir");
+        let log = dir.path().join("calls.log");
+        let program = fake_pqp(dir.path(), &log);
+        let keyring = dir.path().join("private-pqp");
+        std::fs::create_dir_all(&keyring).expect("mkdir");
+
+        let signer = PqpSigner::new(program.to_str().unwrap(), "KEYID123", keyring.clone());
+        let sig = signer.sign(b"payload").expect("sign");
+        assert_eq!(sig, b"PQPSIG");
+        signer.verify(b"sig", b"payload").expect("verify");
+
+        // The tl-owned private keyring must be passed via `--keyring-path` so
+        // the default pqp keyring is never touched.
+        let calls = std::fs::read_to_string(&log).expect("read log");
+        assert!(calls.contains("--keyring-path"), "calls:\n{calls}");
+        assert!(
+            calls.contains(&keyring.display().to_string()),
+            "calls:\n{calls}"
+        );
+        assert!(calls.contains("sign"), "calls:\n{calls}");
+        assert!(calls.contains("KEYID123"), "calls:\n{calls}");
+        assert!(calls.contains("verify"), "calls:\n{calls}");
     }
 }

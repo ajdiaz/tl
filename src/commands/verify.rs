@@ -96,10 +96,17 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     let format = SigFormat::detect(&signature);
     match format {
         SigFormat::Pqp => {
-            let signer = PqpSigner::new(config.sign_program(), config.sign_key().unwrap_or(""));
-            if signer.verify(&signature, &payload).is_ok() {
-                eprintln!("verified: post `{id}` has a valid signature");
-                return Ok(());
+            let keyring = paths.private_keyring(SigFormat::Pqp);
+            if keyring.exists() {
+                let signer = PqpSigner::new(
+                    config.sign_program(),
+                    config.sign_key().unwrap_or(""),
+                    keyring,
+                );
+                if signer.verify(&signature, &payload).is_ok() {
+                    eprintln!("verified: post `{id}` has a valid signature");
+                    return Ok(());
+                }
             }
         }
         SigFormat::Pgp => {

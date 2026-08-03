@@ -871,9 +871,11 @@ fn resolve_signer(
     let key_id = resolve_signing_key(&keys, &candidates, signer, config)?;
 
     let signer_obj: Box<dyn tl::sign::Signer> = match tool {
-        tl::keyring::SigFormat::Pqp => {
-            Box::new(tl::sign::PqpSigner::new(config.sign_program(), key_id))
-        }
+        tl::keyring::SigFormat::Pqp => Box::new(tl::sign::PqpSigner::new(
+            config.sign_program(),
+            key_id,
+            paths.private_keyring(tl::keyring::SigFormat::Pqp),
+        )),
         tl::keyring::SigFormat::Pgp => Box::new(tl::sign::GpgSigner::new(
             config.gpg_program(),
             key_id,
