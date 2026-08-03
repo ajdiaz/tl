@@ -98,8 +98,9 @@ _tl() {
                 post)
                     _arguments \
                         '--attach[File to attach to the post]:file:_files' \
-                        '--sign[Sign the post with a PQP signature]' \
-                        '--signer[PQP key ID or user ID to sign with]:key:' \
+                        '--sign[Sign the post]' \
+                        '--signer[Key ID to sign with]:key:' \
+                        '--sign-tool[Signing tool]:tool:(pqp gpg)' \
                         '--regex-mention[Regex used to match user mentions in the message]:re:' \
                         '--help[Print help information]' \
                         '1:message:'
@@ -107,16 +108,18 @@ _tl() {
                 reply)
                     _arguments \
                         '--attach[File to attach to the reply]:file:_files' \
-                        '--sign[Sign the reply with a PQP signature]' \
-                        '--signer[PQP key ID or user ID to sign with]:key:' \
+                        '--sign[Sign the reply]' \
+                        '--signer[Key ID to sign with]:key:' \
+                        '--sign-tool[Signing tool]:tool:(pqp gpg)' \
                         '--help[Print help information]' \
                         '1:id:' \
                         '2:message:'
                     ;;
                 repost)
                     _arguments \
-                        '--sign[Sign the repost with a PQP signature]' \
-                        '--signer[PQP key ID or user ID to sign with]:key:' \
+                        '--sign[Sign the repost]' \
+                        '--signer[Key ID to sign with]:key:' \
+                        '--sign-tool[Signing tool]:tool:(pqp gpg)' \
                         '--help[Print help information]' \
                         '1:id:'
                     ;;

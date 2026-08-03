@@ -23,7 +23,7 @@ use crate::git::{self, Git, PostKind};
 use crate::ids::user_id;
 use crate::keyring::{Keyring, SigFormat};
 use crate::paths::Paths;
-use crate::sign::{PqpSigner, Signer};
+use crate::sign::{GpgSigner, PqpSigner, Signer};
 
 /// Verify the signature of a post.
 ///
@@ -89,17 +89,33 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     let (payload, signature) = git::extract_commit_signature(&content)
         .with_context(|| format!("post `{id}` is not signed"))?;
 
-    // First try the configured signer, which covers our own posts and any
-    // author key the user already holds locally.
-    let signer = PqpSigner::new(config.sign_program(), config.sign_key().unwrap_or(""));
-    if signer.verify(&signature, &payload).is_ok() {
-        eprintln!("verified: post `{id}` has a valid signature");
-        return Ok(());
+    // First try the keys the user holds locally. The PQP signer covers keys in
+    // the user's default keyring; for OpenPGP signatures the tl-owned private
+    // keyring (holding the user's own secret key) is tried too. Either path
+    // verifies our own posts without needing the public key published.
+    let format = SigFormat::detect(&signature);
+    match format {
+        SigFormat::Pqp => {
+            let signer = PqpSigner::new(config.sign_program(), config.sign_key().unwrap_or(""));
+            if signer.verify(&signature, &payload).is_ok() {
+                eprintln!("verified: post `{id}` has a valid signature");
+                return Ok(());
+            }
+        }
+        SigFormat::Pgp => {
+            let homedir = paths.private_keyring(SigFormat::Pgp);
+            if homedir.exists() {
+                let signer = GpgSigner::new(config.gpg_program(), "", homedir);
+                if signer.verify(&signature, &payload).is_ok() {
+                    eprintln!("verified: post `{id}` has a valid signature");
+                    return Ok(());
+                }
+            }
+        }
     }
 
     // Otherwise we do not hold the author's key: look it up in the author's
     // followed timeline and verify against a tl-owned keyring.
-    let format = SigFormat::detect(&signature);
     let key_file = author_dir.join(format.key_file());
     if !key_file.is_file() {
         bail!(

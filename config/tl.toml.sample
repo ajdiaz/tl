@@ -300,7 +300,7 @@ push_url = "git@example.com:alice/timeline.git"
 
 # Sign every post by default. The CLI `--sign` flag on `tl post` always
 # enables signing regardless of this value. When signing is enabled the
-# signer is resolved from `--signer` or `[sign] key`.
+# signer is resolved automatically from the repository's keys (see `[sign]`).
 #
 # Default: false.
 # sign = true
@@ -313,7 +313,7 @@ push_url = "git@example.com:alice/timeline.git"
 
 # Sign every reply by default. The CLI `--sign` flag on `tl reply` always
 # enables signing regardless of this value. When signing is enabled the
-# signer is resolved from `--signer` or `[sign] key`.
+# signer is resolved automatically from the repository's keys (see `[sign]`).
 #
 # Default: false.
 # sign = true
@@ -326,7 +326,7 @@ push_url = "git@example.com:alice/timeline.git"
 
 # Sign every repost by default. The CLI `--sign` flag on `tl repost` always
 # enables signing regardless of this value. When signing is enabled the
-# signer is resolved from `--signer` or `[sign] key`.
+# signer is resolved automatically from the repository's keys (see `[sign]`).
 #
 # Default: false.
 # sign = true
@@ -344,10 +344,13 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: "pqp" (must be on PATH).
 # program = "pqp"
 
-# The PQP key ID or user ID used to sign posts by default. The `--signer`
-# flag on `tl post` / `tl reply` overrides this value.
+# The key ID used to sign posts by default. When the active repository has a
+# single key in its private keyring (created with `tl crypto --generate`) the
+# key is discovered automatically and this value is optional. When the
+# repository has several keys, the `--signer` flag (or this key) is required
+# and must be one of them.
 #
-# Default: none (signing requires `--signer` or this key).
+# Default: none (the key is discovered from the repository's private keyring).
 # key = "a1b2c3d4e5f6a7b8"
 
 # Path to the `gpg` binary used to verify OpenPGP-signed posts whose author
@@ -357,3 +360,10 @@ push_url = "git@example.com:alice/timeline.git"
 #
 # Default: "gpg" (must be on PATH).
 # gpg_program = "gpg"
+
+# Default signing tool: "pqp" or "gpg". Required when the active repository
+# holds keys of both types in its private keyring. The `--sign-tool` flag on
+# `tl post` / `tl reply` / `tl repost` overrides this value.
+#
+# Default: none (the tool is inferred from the keys of the active repository).
+# tool = "pqp"

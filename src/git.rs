@@ -305,6 +305,9 @@ pub const GPG_SIG_HEADER: &str = "gpgsig";
 /// The commit format is `headers\n\nmessage`; the signature header is inserted
 /// after the last header line and before the blank separator, following git's
 /// multi-line header rule (continuation lines are prefixed with a space).
+/// Multi-line signatures — such as ASCII-armored OpenPGP signatures — are
+/// stored as continuation lines, which [`extract_commit_signature`] folds back
+/// into their original form.
 ///
 /// # Arguments
 ///
@@ -324,9 +327,12 @@ pub fn embed_commit_signature(payload: &[u8], signature: &[u8]) -> Vec<u8> {
     let head = &payload_str[..blank + 1]; // includes the trailing `\n` of the last header
     let body = &payload_str[blank + 1..]; // the `\nmessage\n` tail
 
-    // The signature value is stored verbatim on the header line. PQP
-    // signatures are single-line base64, so the value round-trips exactly.
+    // The signature value is stored verbatim on the header line, with every
+    // embedded newline turned into a continuation line (newline + space) so the
+    // block stays a single git header. Single-line PQP signatures are
+    // unaffected; multi-line PGP armor round-trips exactly.
     let sig = String::from_utf8_lossy(signature);
+    let sig = sig.replace('\n', "\n ");
     let header = format!("{GPG_SIG_HEADER} {sig}");
 
     format!("{head}{header}\n{body}").into_bytes()
@@ -1495,6 +1501,20 @@ mod tests {
         let signed_str = String::from_utf8_lossy(&signed);
         assert!(signed_str.contains("gpgsig ML-DSA+SHA3-256+BASE64::abcdef0123456789"));
 
+        let (extracted_payload, extracted_sig) =
+            extract_commit_signature(&signed).expect("signature");
+        assert_eq!(extracted_payload, payload.as_bytes());
+        assert_eq!(extracted_sig, signature.as_bytes());
+    }
+
+    #[test]
+    fn embed_and_extract_multiline_pgp_signature_round_trips() {
+        // ASCII-armored OpenPGP signatures span several lines, including blank
+        // ones. They must survive the gpgsig header round-trip byte-for-byte.
+        let payload = "tree 123\n\nhello\n";
+        let signature =
+            "-----BEGIN PGP SIGNATURE-----\n\nabc123\n=def\n-----END PGP SIGNATURE-----\n";
+        let signed = embed_commit_signature(payload.as_bytes(), signature.as_bytes());
         let (extracted_payload, extracted_sig) =
             extract_commit_signature(&signed).expect("signature");
         assert_eq!(extracted_payload, payload.as_bytes());

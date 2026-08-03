@@ -434,7 +434,9 @@ pub fn list_pqp_keys(program: &str, keyring: &Path) -> Result<Vec<KeyInfo>> {
 /// Parse the `pqp list-keys --format json` output into [`KeyInfo`] entries.
 ///
 /// Only keys that carry a secret key are reported (the public-only keys
-/// imported by `tl verify` are of no use for the crypto status).
+/// imported by `tl verify` are of no use for the crypto status). A keyring
+/// with no keys is reported by `pqp` as the message `No keys in keyring.`,
+/// which parses to an empty vec.
 ///
 /// # Arguments
 ///
@@ -444,6 +446,10 @@ pub fn list_pqp_keys(program: &str, keyring: &Path) -> Result<Vec<KeyInfo>> {
 ///
 /// The parsed keys.
 pub fn parse_pqp_json(output: &str) -> Result<Vec<KeyInfo>> {
+    let trimmed = output.trim();
+    if trimmed.is_empty() || trimmed.starts_with("No keys") {
+        return Ok(Vec::new());
+    }
     let keys: Vec<PqpKeyJson> = serde_json::from_str(output)?;
     Ok(keys
         .into_iter()
@@ -652,6 +658,63 @@ fn inspect_private_key(
     Ok(keys.into_iter().next())
 }
 
+/// A signing key available for a repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoKey {
+    /// Key id reported by the tool (fingerprint or short key id).
+    pub key_id: String,
+    /// The key format (`pqp` or `gpg`).
+    pub format: SigFormat,
+}
+
+/// List the signing keys available for a repository.
+///
+/// A key belongs to a repository when its user id is derived from the
+/// repository's pull URL — the identity `tl crypto` generates keys for (`pqp`
+/// keys carry it verbatim, `gpg` keys as `"<id> <id>@tl"`). Keys imported with
+/// a different identity, or a keyring that does not exist, are skipped.
+///
+/// # Arguments
+///
+/// * `paths` — resolved filesystem layout.
+/// * `config` — configuration holding the repositories and tool programs.
+/// * `repo` — the name of the repository.
+///
+/// # Returns
+///
+/// The available signing keys, one per entry in the private keyring.
+pub fn repo_keys(paths: &Paths, config: &Config, repo: &str) -> Result<Vec<RepoKey>> {
+    let repo_cfg = config
+        .repo(repo)
+        .with_context(|| format!("repository `{repo}` not found in the config"))?;
+    let identity = crate::ids::user_id(&repo_cfg.pull_url);
+    let mut keys = Vec::new();
+    for format in [SigFormat::Pqp, SigFormat::Pgp] {
+        let keyring = paths.private_keyring(format);
+        if !keyring.exists() {
+            continue;
+        }
+        let listed = match format {
+            SigFormat::Pqp => list_pqp_keys(config.sign_program(), &keyring),
+            SigFormat::Pgp => list_gpg_keys(config.gpg_program(), &keyring),
+        }?;
+        keys.extend(
+            listed
+                .into_iter()
+                .filter(|k| {
+                    k.user_id
+                        .as_deref()
+                        .is_some_and(|u| u.starts_with(&identity))
+                })
+                .map(|k| RepoKey {
+                    key_id: k.key_id,
+                    format,
+                }),
+        );
+    }
+    Ok(keys)
+}
+
 /// Write the public key into the timeline and commit it with a `key` subject.
 ///
 /// The key is stored both as [`PUBKEY_FILE`] and as the format-specific file
@@ -700,10 +763,7 @@ fn publish_public_key(
 ///
 /// `pqp` or `gpg`.
 fn format_name(format: SigFormat) -> &'static str {
-    match format {
-        SigFormat::Pgp => "gpg",
-        SigFormat::Pqp => "pqp",
-    }
+    format.name()
 }
 
 /// Turn an empty string into `None`.
@@ -800,11 +860,17 @@ mod tests {
     /// Write an executable fake `gpg` binary.
     ///
     /// * `--quick-gen-key` records the call and touches a marker in the homedir.
-    /// * `--list-secret-keys` prints a colon-format `sec`/`fpr`/`uid` trio.
+    /// * `--list-secret-keys` prints a colon-format `sec`/`fpr`/`uid` trio for
+    ///   a key with the given `keyid` and `identity`.
     /// * `--export` prints ASCII armor to stdout.
     ///
     /// All invocations are appended to `log`.
-    fn fake_gpg(dir: &std::path::Path, log: &std::path::Path) -> PathBuf {
+    fn fake_gpg(
+        dir: &std::path::Path,
+        log: &std::path::Path,
+        identity: &str,
+        keyid: &str,
+    ) -> PathBuf {
         let path = dir.join("fake-gpg");
         let script = format!(
             "#!/bin/sh\n\
@@ -821,9 +887,9 @@ mod tests {
              esac\n\
              case \" $* \" in\n\
                *\" --list-secret-keys \"*)\n\
-                 printf 'sec:u:2537:1:ABC123:2026-08-05::scESC::::\\n'\n\
+                 printf 'sec:u:2537:1:{keyid}:2026-08-05::scESC::::\\n'\n\
                  printf 'fpr:::::::::F0F1F2F3F4F5F6F7F8F9F0F1F2F3F4F5F6F7F8F9F0:\\n'\n\
-                 printf 'uid:u::::2026-08-05::::ABC123 <ABC123@tl>:\\n'\n\
+                 printf 'uid:u::::2026-08-05::::{identity} <{identity}@tl>:\\n'\n\
                ;;\n\
              esac\n\
              case \" $* \" in\n\
@@ -832,7 +898,9 @@ mod tests {
                ;;\n\
              esac\n\
              exit 0\n",
-            log = log.display()
+            log = log.display(),
+            keyid = keyid,
+            identity = identity
         );
         std::fs::write(&path, script).expect("write fake gpg");
         #[cfg(unix)]
@@ -890,7 +958,13 @@ mod tests {
         let dir = tempdir().expect("tempdir");
         let paths = paths_with_timeline(&dir, "main");
         let mut config = config_for();
-        let tool = fake_gpg(dir.path(), &dir.path().join("calls.log"));
+        let identity = crate::ids::user_id("https://example.com/me.git");
+        let tool = fake_gpg(
+            dir.path(),
+            &dir.path().join("calls.log"),
+            &identity,
+            "ABC123",
+        );
         config.sign.gpg_program = Some(tool.to_string_lossy().into_owned());
 
         let git = MockGit::new();
@@ -965,7 +1039,13 @@ mod tests {
         let dir = tempdir().expect("tempdir");
         let paths = paths_with_timeline(&dir, "main");
         let mut config = config_for();
-        let tool = fake_gpg(dir.path(), &dir.path().join("calls.log"));
+        let identity = crate::ids::user_id("https://example.com/me.git");
+        let tool = fake_gpg(
+            dir.path(),
+            &dir.path().join("calls.log"),
+            &identity,
+            "ABC123",
+        );
         config.sign.gpg_program = Some(tool.to_string_lossy().into_owned());
         std::fs::create_dir_all(paths.private_keyring(SigFormat::Pgp)).expect("mkdir keyring");
 
@@ -1064,6 +1144,104 @@ mod tests {
         assert!(
             calls.iter().any(|c| c.starts_with("commit:")),
             "calls:\n{calls:?}"
+        );
+    }
+
+    #[test]
+    fn parse_pqp_json_accepts_empty_keyring() {
+        assert!(parse_pqp_json("").expect("parse").is_empty());
+        assert!(parse_pqp_json("No keys in keyring.")
+            .expect("parse")
+            .is_empty());
+    }
+
+    #[test]
+    fn repo_keys_lists_pqp_keys_for_the_repo() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let mut config = config_for();
+        let identity = crate::ids::user_id("https://example.com/me.git");
+        let tool = fake_pqp(dir.path(), &dir.path().join("calls.log"), &identity);
+        config.sign.program = Some(tool.to_string_lossy().into_owned());
+        // Create the private keyring so the fake `list-keys` runs.
+        std::fs::create_dir_all(paths.private_keyring(SigFormat::Pqp)).expect("mkdir keyring");
+
+        let keys = repo_keys(&paths, &config, "main").expect("repo_keys");
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].key_id, "KEYID123");
+        assert_eq!(keys[0].format, SigFormat::Pqp);
+    }
+
+    #[test]
+    fn repo_keys_lists_gpg_keys_for_the_repo() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let mut config = config_for();
+        let identity = crate::ids::user_id("https://example.com/me.git");
+        let tool = fake_gpg(
+            dir.path(),
+            &dir.path().join("calls.log"),
+            &identity,
+            "ABC123",
+        );
+        config.sign.gpg_program = Some(tool.to_string_lossy().into_owned());
+        std::fs::create_dir_all(paths.private_keyring(SigFormat::Pgp)).expect("mkdir keyring");
+
+        let keys = repo_keys(&paths, &config, "main").expect("repo_keys");
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].key_id, "ABC123");
+        assert_eq!(keys[0].format, SigFormat::Pgp);
+    }
+
+    #[test]
+    fn repo_keys_ignores_keys_with_other_identities() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let mut config = config_for();
+        // The fake keyring holds a key for a *different* identity, so it does
+        // not belong to the `main` repository.
+        let other = crate::ids::user_id("https://example.com/other.git");
+        let tool = fake_pqp(dir.path(), &dir.path().join("calls.log"), &other);
+        config.sign.program = Some(tool.to_string_lossy().into_owned());
+        std::fs::create_dir_all(paths.private_keyring(SigFormat::Pqp)).expect("mkdir keyring");
+
+        assert!(repo_keys(&paths, &config, "main")
+            .expect("repo_keys")
+            .is_empty());
+    }
+
+    #[test]
+    fn repo_keys_empty_without_keyring() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let config = config_for();
+        assert!(repo_keys(&paths, &config, "main")
+            .expect("repo_keys")
+            .is_empty());
+    }
+
+    #[test]
+    fn repo_keys_detects_both_formats() {
+        let dir = tempdir().expect("tempdir");
+        let paths = paths_with_timeline(&dir, "main");
+        let mut config = config_for();
+        let identity = crate::ids::user_id("https://example.com/me.git");
+        let pqp = fake_pqp(dir.path(), &dir.path().join("pqp.log"), &identity);
+        let gpg = fake_gpg(dir.path(), &dir.path().join("gpg.log"), &identity, "ABC123");
+        config.sign.program = Some(pqp.to_string_lossy().into_owned());
+        config.sign.gpg_program = Some(gpg.to_string_lossy().into_owned());
+        std::fs::create_dir_all(paths.private_keyring(SigFormat::Pqp)).expect("mkdir pqp");
+        std::fs::create_dir_all(paths.private_keyring(SigFormat::Pgp)).expect("mkdir gpg");
+
+        let keys = repo_keys(&paths, &config, "main").expect("repo_keys");
+        assert_eq!(keys.len(), 2);
+        assert!(
+            keys.iter().any(|k| k.format == SigFormat::Pqp),
+            "keys:\n{keys:?}"
+        );
+        assert!(
+            keys.iter().any(|k| k.format == SigFormat::Pgp),
+            "keys:\n{keys:?}"
         );
     }
 }

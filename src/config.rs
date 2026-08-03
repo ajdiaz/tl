@@ -160,6 +160,13 @@ pub struct Sign {
     /// the user's default keyring is never touched.
     #[serde(default)]
     pub gpg_program: Option<String>,
+    /// Default signing tool: `"pqp"` or `"gpg"`.
+    ///
+    /// Required when the active repository holds keys of both types. The CLI
+    /// `--sign-tool` flag on `tl post` / `tl reply` / `tl repost` overrides
+    /// this value.
+    #[serde(default)]
+    pub tool: Option<String>,
 }
 
 /// Options that tune the `create` command.
@@ -508,6 +515,16 @@ impl Config {
         self.sign.gpg_program.as_deref().unwrap_or("gpg")
     }
 
+    /// The default signing tool configured for the `[sign]` section.
+    ///
+    /// # Returns
+    ///
+    /// `Some("pqp")` / `Some("gpg")` when set in the config file, `None`
+    /// otherwise.
+    pub fn sign_tool(&self) -> Option<&str> {
+        self.sign.tool.as_deref()
+    }
+
     /// The configured parent directory under which `tl` stores its data.
     ///
     /// # Returns
@@ -669,6 +686,7 @@ mod tests {
             "program",
             "key",
             "gpg_program",
+            "tool",
             "[sign]",
         ] {
             assert!(
@@ -724,6 +742,7 @@ mod tests {
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         full.sign.gpg_program = Some("my-gpg".into());
+        full.sign.tool = Some("gpg".into());
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("tl.toml");
         full.save(&path).expect("save");
@@ -790,6 +809,7 @@ mod tests {
         assert_eq!(round.sign_program(), "pqp");
         assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
         assert_eq!(round.gpg_program(), "my-gpg");
+        assert_eq!(round.sign_tool(), Some("gpg"));
 
         // The sample's commented-out values are not active, so parsing it must
         // yield an empty (default) configuration.

@@ -56,6 +56,8 @@
 //! then exported into `PUBKEY` (and the format-specific `PQPKEY`/`PGPKEY`) at
 //! the root of the timeline and committed with a `key <key-id>` subject, so
 //! other users can fetch it via `tl sync` and encrypt direct messages to you.
+//! The private key is also what `post` / `reply` / `repost --sign` use to sign
+//! your own messages (see `post`).
 //!
 //! ```text
 //! tl crypto --pqp --generate
@@ -243,10 +245,17 @@
 //!
 //! * `<MESSAGE>` — the post content (the commit message, required).
 //! * `--attach <FILE>` — a file to attach to the post; may be repeated.
-//! * `--sign` — sign the post with a post-quantum (PQP / ML-DSA) signature,
-//!   embedded in the commit as a `gpgsig` header.
-//! * `--signer <KEY>` — the PQP key ID or user ID to sign with (overrides the
-//!   `[sign] key` config value).
+//! * `--sign` — sign the post, embedding the signature in the commit as a
+//!   `gpgsig` header. The signing key is discovered from the active
+//!   repository's private keyring (see `crypto`); a single key is used
+//!   automatically, and `--signer` is only needed when several keys exist. The
+//!   tool is `pqp` when only post-quantum keys exist and `gpg` when only
+//!   OpenPGP keys exist; `--sign-tool` is required when keys of both types are
+//!   present.
+//! * `--signer <KEY>` — the key ID to sign with; required when the repository
+//!   holds several keys (overrides the `[sign] key` config value).
+//! * `--sign-tool <pqp|gpg>` — the signing tool; required when the repository
+//!   holds keys of both types (overrides the `[sign] tool` config value).
 //! * `--regex-mention <REGEX>` — the regular expression used to find user
 //!   mentions in the post message. Every match is reverse-looked-up against
 //!   the active repository's alias map; a match that resolves to a known alias
@@ -299,6 +308,11 @@
 //! * `<ID>` — the sequential id of the post to reply to (from `tl list`).
 //! * `<MESSAGE>` — the reply content (the commit message, required).
 //! * `--attach <FILE>` — a file to attach to the reply; may be repeated.
+//! * `--sign` — sign the reply (see `post` for the key/tool discovery rules).
+//! * `--signer <KEY>` — the key ID to sign with; required when the repository
+//!   holds several keys.
+//! * `--sign-tool <pqp|gpg>` — the signing tool; required when the repository
+//!   holds keys of both types.
 //!
 //! ### `repost`
 //!
@@ -320,10 +334,12 @@
 //! Options:
 //!
 //! * `<ID>` — the sequential id of the post to repost (from `tl list`).
-//! * `--sign` — sign the repost itself with a post-quantum (PQP / ML-DSA)
-//!   signature, embedded as a `gpgsig` header.
-//! * `--signer <KEY>` — the PQP key ID or user ID to sign with (overrides the
-//!   `[sign] key` config value).
+//! * `--sign` — sign the repost itself (see `post` for the key/tool
+//!   discovery rules), embedded as a `gpgsig` header.
+//! * `--signer <KEY>` — the key ID to sign with; required when the repository
+//!   holds several keys.
+//! * `--sign-tool <pqp|gpg>` — the signing tool; required when the repository
+//!   holds keys of both types.
 //!
 //! ### `message`
 //!
@@ -396,7 +412,8 @@
 //! The configuration file lives at `$XDG_CONFIG_HOME/tl/tl.toml` (or
 //! `~/.config/tl/tl.toml`). See [`config`] for the schema. A sample file is
 //! shipped at `config/tl.toml.sample` in the repository. The `[sign]` section
-//! configures the `pqp`/`gpg` program paths and the default signing key.
+//! configures the `pqp`/`gpg` program paths, the default signing key and the
+//! default signing tool.
 //!
 //! Every command-line option is also available as a config-file key, with the
 //! precedence **CLI flag > config file > built-in default**. Sections:
@@ -411,7 +428,7 @@
 //! * `[post]`: `sign`, `regex_mention`
 //! * `[reply]`: `sign`
 //! * `[repost]`: `sign`
-//! * `[sign]`: `program`, `key`, `gpg_program`
+//! * `[sign]`: `program`, `key`, `gpg_program`, `tool`
 //!
 //! ## Storage layout
 //!

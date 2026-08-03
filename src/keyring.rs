@@ -57,6 +57,35 @@ impl SigFormat {
             SigFormat::Pqp => "PQPKEY",
         }
     }
+
+    /// The display name of the format.
+    ///
+    /// # Returns
+    ///
+    /// `pqp` or `gpg`.
+    pub fn name(self) -> &'static str {
+        match self {
+            SigFormat::Pgp => "gpg",
+            SigFormat::Pqp => "pqp",
+        }
+    }
+
+    /// Parse a tool name (`pqp` or `gpg`) into a format.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` — the tool name to parse.
+    ///
+    /// # Returns
+    ///
+    /// `Some(format)` when the name matches, `None` otherwise.
+    pub fn parse_tool(name: &str) -> Option<SigFormat> {
+        match name {
+            "pqp" => Some(SigFormat::Pqp),
+            "gpg" => Some(SigFormat::Pgp),
+            _ => None,
+        }
+    }
 }
 
 /// A tl-owned keyring holding public keys imported from followed timelines.
@@ -315,6 +344,15 @@ mod tests {
     fn key_file_names() {
         assert_eq!(SigFormat::Pgp.key_file(), "PGPKEY");
         assert_eq!(SigFormat::Pqp.key_file(), "PQPKEY");
+    }
+
+    #[test]
+    fn format_names_and_tools_round_trip() {
+        assert_eq!(SigFormat::Pgp.name(), "gpg");
+        assert_eq!(SigFormat::Pqp.name(), "pqp");
+        assert_eq!(SigFormat::parse_tool("gpg"), Some(SigFormat::Pgp));
+        assert_eq!(SigFormat::parse_tool("pqp"), Some(SigFormat::Pqp));
+        assert_eq!(SigFormat::parse_tool("ssh"), None);
     }
 
     #[test]

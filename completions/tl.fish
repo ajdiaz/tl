@@ -18,16 +18,19 @@ complete -c tl -n '__fish_seen_subcommand_from crypto' -l generate -d 'Generate 
 complete -c tl -n '__fish_seen_subcommand_from follow' -l alias -r -d 'Optional local alias for the followed user'
 
 complete -c tl -n '__fish_seen_subcommand_from post' -l attach -r -d 'File to attach to the post'
-complete -c tl -n '__fish_seen_subcommand_from post' -l sign -d 'Sign the post with a PQP signature'
-complete -c tl -n '__fish_seen_subcommand_from post' -l signer -r -d 'PQP key ID or user ID to sign with'
+complete -c tl -n '__fish_seen_subcommand_from post' -l sign -d 'Sign the post'
+complete -c tl -n '__fish_seen_subcommand_from post' -l signer -r -d 'Key ID to sign with'
+complete -c tl -n '__fish_seen_subcommand_from post' -l sign-tool -r -a 'pqp gpg' -d 'Signing tool'
 complete -c tl -n '__fish_seen_subcommand_from post' -l regex-mention -r -d 'Regex used to match user mentions in the message'
 
 complete -c tl -n '__fish_seen_subcommand_from reply' -l attach -r -d 'File to attach to the reply'
-complete -c tl -n '__fish_seen_subcommand_from reply' -l sign -d 'Sign the reply with a PQP signature'
-complete -c tl -n '__fish_seen_subcommand_from reply' -l signer -r -d 'PQP key ID or user ID to sign with'
+complete -c tl -n '__fish_seen_subcommand_from reply' -l sign -d 'Sign the reply'
+complete -c tl -n '__fish_seen_subcommand_from reply' -l signer -r -d 'Key ID to sign with'
+complete -c tl -n '__fish_seen_subcommand_from reply' -l sign-tool -r -a 'pqp gpg' -d 'Signing tool'
 
-complete -c tl -n '__fish_seen_subcommand_from repost' -l sign -d 'Sign the repost with a PQP signature'
-complete -c tl -n '__fish_seen_subcommand_from repost' -l signer -r -d 'PQP key ID or user ID to sign with'
+complete -c tl -n '__fish_seen_subcommand_from repost' -l sign -d 'Sign the repost'
+complete -c tl -n '__fish_seen_subcommand_from repost' -l signer -r -d 'Key ID to sign with'
+complete -c tl -n '__fish_seen_subcommand_from repost' -l sign-tool -r -a 'pqp gpg' -d 'Signing tool'
 
 complete -c tl -n '__fish_seen_subcommand_from message' -l help -d 'Print help information'
 

@@ -72,6 +72,99 @@ fn make_remote_remote(dir: &Path, name: &str, post: &str) -> PathBuf {
     remote
 }
 
+/// Write a fake `pqp` binary that supports the signing pipeline: `list-keys`
+/// reports the given keys for `identity`, `sign` copies its input to the `-o`
+/// output, and `verify` always succeeds.
+fn fake_pqp_signing(dir: &Path, identity: &str, key_ids: &[&str]) -> PathBuf {
+    let keys = key_ids
+        .iter()
+        .map(|k| {
+            format!(
+                "{{\"key_id\":\"{k}\",\"user_id\":\"{identity}\",\"created_at\":\"2026-08-05T10:00:00+00:00\",\"has_public\":true,\"has_secret\":true,\"type\":\"pub+sec\",\"kem_algorithm\":\"ML-KEM-768\",\"sign_algorithm\":\"ML-DSA-65\",\"compress_algorithm\":\"zstd\",\"expiration_date\":\"2031-08-05\",\"expired\":false,\"fingerprint\":\"fp{k}\"}}"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let json = format!("[{keys}]");
+    let bin = dir.join("pqp");
+    let script = format!(
+        "#!/bin/sh\n\
+         case \" $* \" in\n\
+           *\" list-keys \"*) printf '%s' '{json}'; exit 0 ;;\n\
+         esac\n\
+         case \" $* \" in\n\
+           *\" sign \"*)\n\
+             prev=\"\"\n\
+             out=\"\"\n\
+             input=\"\"\n\
+             for a in \"$@\"; do\n\
+               if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi\n\
+               case \"$a\" in\n\
+                 -u|-o|--no-passphrase|--allow-expired|sign) ;;\n\
+                 -*) ;;\n\
+                 *) input=\"$a\" ;;\n\
+               esac\n\
+               prev=\"$a\"\n\
+             done\n\
+             cp \"$input\" \"$out\"\n\
+             exit 0 ;;\n\
+         esac\n\
+         case \" $* \" in\n\
+           *\" verify \"*) exit 0 ;;\n\
+         esac\n\
+         exit 0\n",
+        json = json
+    );
+    std::fs::write(&bin, script).expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    bin
+}
+
+/// Write a fake `gpg` binary that supports signing: `--list-secret-keys`
+/// reports a key for `identity`, `--detach-sign` writes armored PGP to the
+/// `--output` file, `--export` prints armor and `--verify` always succeeds.
+fn fake_gpg_signing(dir: &Path, identity: &str) -> PathBuf {
+    let bin = dir.join("gpg");
+    let script = format!(
+        "#!/bin/sh\n\
+         case \" $* \" in\n\
+           *\" --list-secret-keys \"*)\n\
+             printf 'sec:u:2537:1:GPGKEY1:2026-08-05::scESC::::\\n'\n\
+             printf 'fpr:::::::::FPGPGKEY1:\\n'\n\
+             printf 'uid:u::::2026-08-05::::{identity} <{identity}@tl>:\\n'\n\
+             exit 0 ;;\n\
+         esac\n\
+         case \" $* \" in\n\
+           *\" --detach-sign \"*)\n\
+             out=\"\"\n\
+             prev=\"\"\n\
+             for a in \"$@\"; do\n\
+               if [ \"$prev\" = \"--output\" ]; then out=\"$a\"; fi\n\
+               prev=\"$a\"\n\
+             done\n\
+             printf '%s' '-----BEGIN PGP SIGNATURE-----\\n\\nabc\\n-----END PGP SIGNATURE-----' > \"$out\"\n\
+             exit 0 ;;\n\
+         esac\n\
+         case \" $* \" in\n\
+           *\" --verify \"*) exit 0 ;;\n\
+           *\" --export \"*) exit 0 ;;\n\
+         esac\n\
+         exit 0\n",
+        identity = identity
+    );
+    std::fs::write(&bin, script).expect("write fake gpg");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    bin
+}
+
 #[test]
 fn full_lifecycle_create_follow_list() {
     let dir = TempDir::new().expect("tempdir");
@@ -802,48 +895,22 @@ fn repost_verify_checks_encapsulated_signature() {
     let data = dir.path().join("data");
     let config = dir.path().join("config").join("tl.toml");
 
-    // A fake `pqp` binary that always signs and verifies, as in the signing
-    // integration test.
-    let fake_bin = dir.path().join("pqp");
-    std::fs::write(
-        &fake_bin,
-        "#!/bin/sh\n\
-         case \"$1\" in\n\
-         sign)\n\
-           shift\n\
-           while [ $# -gt 0 ]; do\n\
-             case \"$1\" in\n\
-               -u) shift 2 ;;\n\
-               -o) out=\"$2\"; shift 2 ;;\n\
-               --no-passphrase|--allow-expired) shift ;;\n\
-               *) input=\"$1\"; shift ;;\n\
-             esac\n\
-           done\n\
-           cp \"$input\" \"$out\"\n\
-           ;;\n\
-         verify)\n\
-           exit 0\n\
-           ;;\n\
-         esac\n",
-    )
-    .expect("write fake pqp");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
+    // A fake `pqp` binary that reports a repo key, always signs and verifies.
+    let identity = tl::ids::user_id("p");
+    let fake_bin = fake_pqp_signing(dir.path(), &identity, &["fake-key"]);
 
     ok(
         &data,
         &config,
         &["create", "--pull-url", "p", "--push-url", "u"],
     );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir");
     let cfg_dir = config.parent().unwrap();
     std::fs::create_dir_all(cfg_dir).expect("mkdir");
     std::fs::write(
         &config,
         format!(
-            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\nkey = \"fake-key\"\n",
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\n",
             fake_bin.display()
         ),
     )
@@ -1361,41 +1428,12 @@ fn post_sign_embeds_gpgsig_and_verify_reports_valid() {
     let data = dir.path().join("data");
     let config = dir.path().join("config").join("tl.toml");
 
-    // A fake `pqp` binary: "sign" copies the payload to the `-o` output file
-    // (so verify trivially passes), "verify" always succeeds. This exercises
-    // the full git plumbing + signer wiring without external state.
-    let fake_bin = dir.path().join("pqp");
-    std::fs::write(
-        &fake_bin,
-        "#!/bin/sh\n\
-         out=\"\"\n\
-         input=\"\"\n\
-         case \"$1\" in\n\
-         sign)\n\
-           shift\n\
-           while [ $# -gt 0 ]; do\n\
-             case \"$1\" in\n\
-               -u) shift 2 ;;\n\
-               -o) out=\"$2\"; shift 2 ;;\n\
-               --no-passphrase|--allow-expired) shift ;;\n\
-               *) input=\"$1\"; shift ;;\n\
-             esac\n\
-           done\n\
-           cp \"$input\" \"$out\"\n\
-           echo \"Signed: ok\"\n\
-           ;;\n\
-         verify)\n\
-           echo \"Verified: ok\"\n\
-           exit 0\n\
-           ;;\n\
-         esac\n",
-    )
-    .expect("write fake pqp");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
+    // A fake `pqp` binary: `list-keys` reports a key for the repo's identity,
+    // "sign" copies the payload to the `-o` output file (so verify trivially
+    // passes), "verify" always succeeds. This exercises the full git plumbing
+    // + signer auto-discovery without external state.
+    let identity = tl::ids::user_id("p");
+    let fake_bin = fake_pqp_signing(dir.path(), &identity, &["fake-key"]);
 
     ok(
         &data,
@@ -1403,19 +1441,22 @@ fn post_sign_embeds_gpgsig_and_verify_reports_valid() {
         &["create", "--pull-url", "p", "--push-url", "u"],
     );
 
-    // Configure the fake signer as the program and key.
+    // Give the repository a key in its private keyring.
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir");
+
+    // Configure the fake signer as the program.
     let cfg_dir = config.parent().unwrap();
     std::fs::create_dir_all(cfg_dir).expect("mkdir");
     std::fs::write(
         &config,
         format!(
-            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\nkey = \"fake-key\"\n",
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\n",
             fake_bin.display()
         ),
     )
     .expect("write config");
 
-    // Sign a post.
+    // Sign a post. The single key in the keyring is discovered automatically.
     let out = ok(&data, &config, &["post", "--sign", "signed hello"]);
     assert!(out.contains("signed"), "post was:\n{out}");
 
@@ -1442,7 +1483,7 @@ fn post_sign_requires_key() {
     let out = tl(&data, &config, &["post", "--sign", "no key"]);
     assert!(!out.status.success());
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("requires"),
+        String::from_utf8_lossy(&out.stderr).contains("no key found"),
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
@@ -1821,33 +1862,15 @@ fn post_and_reply_sign_from_config() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");
     let config = dir.path().join("config").join("tl.toml");
-    let fake_bin = dir.path().join("pqp");
-    std::fs::write(
-        &fake_bin,
-        "#!/bin/sh\n\
-         out=\"\"; input=\"\"\n\
-         case \"$1\" in\n\
-           sign) shift\n\
-             while [ $# -gt 0 ]; do\n\
-               case \"$1\" in -u) shift 2;; -o) out=\"$2\"; shift 2;; --no-passphrase|--allow-expired) shift;; *) input=\"$1\"; shift;; esac\n\
-             done\n\
-             cp \"$input\" \"$out\"; echo \"Signed: ok\";;\n\
-           verify) echo \"Verified: ok\"; exit 0;;\n\
-         esac\n",
-    )
-    .expect("write fake pqp");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake_bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
+    let identity = tl::ids::user_id("p");
+    let fake_bin = fake_pqp_signing(dir.path(), &identity, &["fake-key"]);
     let cfg_dir = config.parent().unwrap();
     std::fs::create_dir_all(cfg_dir).expect("mkdir");
     std::fs::write(
         &config,
         format!(
             "[post]\nsign = true\n[reply]\nsign = true\n\
-             [sign]\nprogram = \"{}\"\nkey = \"fake-key\"\n",
+             [sign]\nprogram = \"{}\"\n",
             fake_bin.display()
         ),
     )
@@ -1858,6 +1881,7 @@ fn post_and_reply_sign_from_config() {
         &config,
         &["create", "--pull-url", "p", "--push-url", "u"],
     );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir");
 
     // The post is signed via config ([post] sign) without a CLI --sign.
     let out = ok(&data, &config, &["post", "configured sign"]);
@@ -2408,4 +2432,205 @@ fn crypto_rejects_both_format_flags() {
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+#[test]
+fn post_signs_with_gpg_key_and_verifies() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let identity = tl::ids::user_id("p");
+    let fake_gpg = fake_gpg_signing(dir.path(), &identity);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("gpg")).expect("mkdir");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\ngpg_program = \"{}\"\n",
+            fake_gpg.display()
+        ),
+    )
+    .expect("write config");
+
+    // A single gpg key is discovered automatically; no --signer needed.
+    let out = ok(&data, &config, &["post", "--sign", "gpg signed hello"]);
+    assert!(out.contains("signed"), "post was:\n{out}");
+
+    // The commit carries a gpgsig header with the armored PGP signature.
+    let timeline = default_timeline(&data);
+    let raw = git(&timeline, &["cat-file", "commit", "HEAD"]);
+    assert!(raw.contains("gpgsig"), "commit:\n{raw}");
+    assert!(raw.contains("BEGIN PGP SIGNATURE"), "commit:\n{raw}");
+
+    // Our own post verifies against the private keyring.
+    let verified = ok(&data, &config, &["verify", "1"]);
+    assert!(verified.contains("valid signature"), "verify:\n{verified}");
+}
+
+#[test]
+fn post_sign_requires_sign_tool_with_both_key_types() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let identity = tl::ids::user_id("p");
+    let fake_pqp = fake_pqp_signing(dir.path(), &identity, &["KEYID123"]);
+    let fake_gpg = fake_gpg_signing(dir.path(), &identity);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir pqp");
+    std::fs::create_dir_all(data.join("keyring").join("private").join("gpg")).expect("mkdir gpg");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\ngpg_program = \"{}\"\n",
+            fake_pqp.display(),
+            fake_gpg.display()
+        ),
+    )
+    .expect("write config");
+
+    // Both key types exist: --sign-tool is required.
+    let out = tl(&data, &config, &["post", "--sign", "which tool?"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("--sign-tool"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn post_sign_with_sign_tool_and_signer_selects_key() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let identity = tl::ids::user_id("p");
+    let fake_pqp = fake_pqp_signing(dir.path(), &identity, &["KEYID123"]);
+    let fake_gpg = fake_gpg_signing(dir.path(), &identity);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir pqp");
+    std::fs::create_dir_all(data.join("keyring").join("private").join("gpg")).expect("mkdir gpg");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\ngpg_program = \"{}\"\n",
+            fake_pqp.display(),
+            fake_gpg.display()
+        ),
+    )
+    .expect("write config");
+
+    // Multiple keys (one of each type): --sign-tool AND --signer are required.
+    let out = ok(
+        &data,
+        &config,
+        &[
+            "post",
+            "--sign",
+            "--sign-tool",
+            "gpg",
+            "--signer",
+            "GPGKEY1",
+            "gpg chosen",
+        ],
+    );
+    assert!(out.contains("signed"), "post was:\n{out}");
+    let timeline = default_timeline(&data);
+    let raw = git(&timeline, &["cat-file", "commit", "HEAD"]);
+    assert!(raw.contains("BEGIN PGP SIGNATURE"), "commit:\n{raw}");
+}
+
+#[test]
+fn post_sign_requires_signer_when_multiple_keys() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let identity = tl::ids::user_id("p");
+    let fake_pqp = fake_pqp_signing(dir.path(), &identity, &["KEYID123", "KEYID456"]);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\n",
+            fake_pqp.display()
+        ),
+    )
+    .expect("write config");
+
+    let out = tl(&data, &config, &["post", "--sign", "which key?"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("multiple keys"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn post_sign_with_signer_picks_key() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let identity = tl::ids::user_id("p");
+    let fake_pqp = fake_pqp_signing(dir.path(), &identity, &["KEYID123", "KEYID456"]);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\n",
+            fake_pqp.display()
+        ),
+    )
+    .expect("write config");
+
+    let out = ok(
+        &data,
+        &config,
+        &["post", "--sign", "--signer", "KEYID456", "picked key"],
+    );
+    assert!(out.contains("signed"), "post was:\n{out}");
+    let timeline = default_timeline(&data);
+    let raw = git(&timeline, &["cat-file", "commit", "HEAD"]);
+    assert!(raw.contains("gpgsig"), "commit:\n{raw}");
 }

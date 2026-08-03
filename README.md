@@ -224,10 +224,10 @@ storage layout above) to be able to read messages addressed to you.
 
 ### 🛡️ Sign and verify posts
 
-Sign any post with a **post-quantum signature** (ML-DSA / Dilithium) using the
-external `pqp` tool. The signature is embedded in the commit as a git
-`gpgsig` header — the same place git stores PGP/SSH signatures — so signed
-commits remain fully inspectable with `git cat-file` and friends.
+Sign any post with the keypair of the active repository (see 🔐 Manage your
+keys). Signatures are embedded in the commit as a git `gpgsig` header — the
+same place git stores PGP/SSH signatures — so signed commits remain fully
+inspectable with `git cat-file` and friends.
 
 ```console
 $ tl post --sign "hello, quantum world"
@@ -237,22 +237,38 @@ $ tl verify 1
 verified: post `1` has a valid signature
 ```
 
-The signing key comes from `--signer <KEY>` or the `[sign] key` config value;
-the `pqp` binary path is set with `[sign] program` (default `pqp`):
+The signing key is **discovered automatically** from the repository's private
+keyring:
+
+* a single key is used without any extra flags;
+* several keys require `--signer <KEY>` (or the `[sign] key` config value),
+  which must be one of the available key ids;
+* the tool is `pqp` when only post-quantum keys exist and `gpg` when only
+  OpenPGP keys exist; with keys of both types `--sign-tool pqp|gpg` (or the
+  `[sign] tool` config value) is required.
+
+```console
+$ tl post --sign --signer a1b2c3d4e5f6a7b8 "pick a specific key"
+$ tl post --sign --sign-tool gpg --signer F0F1... "openpgp signed"
+```
+
+The `pqp` binary path is set with `[sign] program` (default `pqp`) and the
+`gpg` binary path with `[sign] gpg_program` (default `gpg`):
 
 ```toml
 [sign]
 program = "pqp"
-key = "a1b2c3d4e5f6a7b8"
 gpg_program = "gpg"
+tool = "pqp"
 ```
 
 `tl verify <ID>` reconstructs the exact commit payload the signature covers
-and checks it with `pqp verify`, so tampering is detected. If the author's
-public key is not available locally, `tl` looks for a `PQPKEY` (or `PGPKEY`
-for OpenPGP signatures) file in the root of the author's timeline, imports it
-into a dedicated keyring under the tl data directory, and verifies against it —
-your own `pqp`/`gpg` keyrings are never touched.
+and checks it with `pqp verify` (or `gpg --verify` for OpenPGP signatures), so
+tampering is detected. If the author's public key is not available locally,
+`tl` looks for a `PQPKEY` (or `PGPKEY` for OpenPGP signatures) file in the
+root of the author's timeline, imports it into a dedicated keyring under the
+tl data directory, and verifies against it — your own `pqp`/`gpg` keyrings are
+never touched.
 
 ### 🔧 Raw git access
 

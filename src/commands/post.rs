@@ -227,9 +227,11 @@ mod tests {
                     timeline.display()
                 ),
                 format!("cat_commit:{}:unsigned123", timeline.display()),
-                // write_commit receives the signed payload with the gpgsig header.
+                // write_commit receives the signed payload with the gpgsig
+                // header; the multi-line signature is stored as continuation
+                // lines.
                 format!(
-                    "write_commit:{}:tree unsigned123\ngpgsig SIG:tree unsigned123\n\npayload\n\npayload",
+                    "write_commit:{}:tree unsigned123\ngpgsig SIG:tree unsigned123\n \n payload\n\npayload",
                     timeline.display()
                 ),
                 format!("update_ref:{}:signed123", timeline.display()),

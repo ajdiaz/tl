@@ -256,14 +256,32 @@ repeated. Files are stored under
 .BR ATTACH/<post>/ .
 .TP
 .B \-\-sign
-Sign the post with a post-quantum (PQP / ML-DSA) signature, embedded in the
-commit as a
+Sign the post, embedding the signature in the commit as a
 .B gpgsig
-header.
+header. The signing key is discovered from the active repository's private
+keyring: a single key is used automatically, several keys require
+.B \-\-signer
+(one of the available key ids), and the tool is
+.B pqp
+when only post-quantum keys exist,
+.B gpg
+when only OpenPGP keys exist, or chosen with
+.B \-\-sign\-tool
+when keys of both types are present.
 .TP
 .BI "\-\-signer " KEY
-The PQP key ID or user ID to sign with. Overrides the
+The key ID to sign with; required when the repository holds several keys.
+Overrides the
 .B [sign] key
+config value.
+.TP
+.BI "\-\-sign\-tool " TOOL
+The signing tool:
+.B pqp
+or
+.B gpg
+. Required when the repository holds keys of both types. Overrides the
+.B [sign] tool
 config value.
 .TP
 .BI "\-\-regex\-mention " RE
@@ -302,11 +320,19 @@ Copy a file into the reply and commit it together with the message. May be
 repeated.
 .TP
 .B \-\-sign
-Sign the reply with a PQP signature (see
-.BR post ).
+Sign the reply (see
+.BR post
+for the key/tool discovery rules).
 .TP
 .BI "\-\-signer " KEY
-The PQP key ID or user ID to sign with.
+The key ID to sign with; required when the repository holds several keys.
+.TP
+.BI "\-\-sign\-tool " TOOL
+The signing tool:
+.B pqp
+or
+.B gpg
+. Required when the repository holds keys of both types.
 .SS repost
 Share a message shown by
 .BR "tl list" ,
@@ -329,11 +355,19 @@ The sequential id of the post to repost (from
 .BR "tl list" ).
 .TP
 .B \-\-sign
-Sign the repost itself with a PQP signature (see
-.BR post ).
+Sign the repost itself (see
+.BR post
+for the key/tool discovery rules).
 .TP
 .BI "\-\-signer " KEY
-The PQP key ID or user ID to sign with.
+The key ID to sign with; required when the repository holds several keys.
+.TP
+.BI "\-\-sign\-tool " TOOL
+The signing tool:
+.B pqp
+or
+.B gpg
+. Required when the repository holds keys of both types.
 .SS message
 Send an encrypted direct message to a followed user. The message is encrypted
 with the recipient's public key (a
@@ -469,8 +503,11 @@ section configures the
 .B pqp
 program path, the
 .B gpg
-program path used to verify OpenPGP-signed posts, and the default signing key.
-The
+program path used to verify OpenPGP-signed posts, the default signing key
+(required only when the active repository holds several keys), and the default
+signing tool
+.B tool
+. The
 .B [list]
 section tunes the table output (kind characters including
 .BR kind_message_char ,

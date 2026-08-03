@@ -71,7 +71,7 @@ _tl() {
         post)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--attach --sign --signer --regex-mention --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--attach --sign --signer --sign-tool --regex-mention --help" -- "${cur}") )
                     return 0
                     ;;
             esac
@@ -79,7 +79,7 @@ _tl() {
         reply)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--attach --sign --signer --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--attach --sign --signer --sign-tool --help" -- "${cur}") )
                     return 0
                     ;;
             esac
@@ -87,7 +87,7 @@ _tl() {
         repost)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--sign --signer --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--sign --signer --sign-tool --help" -- "${cur}") )
                     return 0
                     ;;
             esac
