@@ -1,4 +1,4 @@
-.PHONY: all build test lint doc man completions install clean
+.PHONY: all build debug test lint doc man completions install uninstall clean
 
 PREFIX ?= /usr/local
 BINDIR  = $(DESTDIR)$(PREFIX)/bin
@@ -8,6 +8,9 @@ all: build
 
 build:
 	cargo build --release
+
+debug:
+	cargo build
 
 test:
 	cargo test

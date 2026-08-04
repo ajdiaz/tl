@@ -583,6 +583,7 @@ Requires Rust 2021 edition (1.70+) and `git` on the `PATH`.
 
 ```console
 $ make            # build the release binary
+$ make debug      # build the debug binary (target/debug/tl)
 $ make test       # run the full test suite
 $ make lint       # clippy with -D warnings + fmt check
 $ make doc        # build the API documentation
