@@ -165,6 +165,33 @@ pub fn check_signature(
     }
 }
 
+/// Extract the raw `gpgsig` signature of a post, if any.
+///
+/// For a repost the signature is read from the encapsulated original commit;
+/// for every other post from the post's own commit object.
+///
+/// # Arguments
+///
+/// * `git` — the git backend to operate on.
+/// * `paths` — resolved filesystem layout.
+/// * `config` — configuration holding the repositories.
+/// * `repo` — the name of the repository.
+/// * `post` — the resolved post.
+///
+/// # Returns
+///
+/// The signature bytes, or `None` when the message carries no signature.
+pub fn post_signature(
+    git: &dyn Git,
+    paths: &Paths,
+    config: &Config,
+    repo: &str,
+    post: &list::Post,
+) -> Result<Option<Vec<u8>>> {
+    let (content, _, _) = post_content(git, paths, config, repo, post)?;
+    Ok(git::extract_commit_signature(&content).map(|(_, signature)| signature))
+}
+
 /// The raw content, author directory and label of the message being verified.
 ///
 /// A repost (`repost <id> <text>`) encapsulates the original commit object

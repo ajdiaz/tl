@@ -361,8 +361,9 @@ kind-specific details (the followed URL of a `follow`, the parent of a
 `reply`/`repost`, the recipient of a `message`, the published key of a `key`).
 A direct message also shows its encrypted `payload`, its `plaintext`, and
 where the plaintext came from (`cache` for sent messages, `decrypt` for
-received ones). It also runs the same signature check as `tl verify` and
-reports it in `signed`/`verified`.
+received ones). It also runs the same signature check as `tl verify`, reports
+it in `signed`/`verified`, and prints the raw `signature` payload of signed
+messages.
 
 ### 📋 List your timeline
 

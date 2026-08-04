@@ -400,9 +400,10 @@
 //! and the published key of a `key`. A direct message also reports its
 //! encrypted payload, its plaintext, and where the plaintext came from
 //! (`cache` for sent messages, `decrypt` for received ones). The command
-//! additionally reports whether the message is signed and whether its
-//! signature verifies (the same check `tl verify` performs, including for
-//! reposts, which verify their encapsulated original).
+//! additionally reports whether the message is signed, whether its signature
+//! verifies (the same check `tl verify` performs, including for reposts, which
+//! verify their encapsulated original), and prints the raw `gpgsig` signature
+//! of signed messages.
 //!
 //! ```text
 //! tl show 17

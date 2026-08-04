@@ -11,7 +11,7 @@
 use anyhow::{Context, Result};
 
 use crate::commands::list;
-use crate::commands::verify::{check_signature, VerifyStatus};
+use crate::commands::verify::{check_signature, post_signature, VerifyStatus};
 use crate::config::Config;
 use crate::git::{self, Git, PostKind};
 use crate::paths::Paths;
@@ -33,12 +33,22 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     let post = list::find_by_id(git, paths, config, repo, id)?
         .with_context(|| format!("no post with id `{id}` in the timeline"))?;
     let status = check_signature(git, paths, config, repo, id)?;
+    let signature = post_signature(git, paths, config, repo, &post)?;
     let local_id = config
         .repo(repo)
         .map(|r| crate::ids::user_id(&r.pull_url))
         .unwrap_or_default();
     let date_format = list::resolve_date_format(None, config);
-    print!("{}", render(&post, &date_format, &status, &local_id));
+    print!(
+        "{}",
+        render(
+            &post,
+            &date_format,
+            &status,
+            &local_id,
+            signature.as_deref()
+        )
+    );
     Ok(())
 }
 
@@ -46,7 +56,8 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
 ///
 /// For direct messages the encrypted payload, the plaintext and its origin
 /// (the internal cache for sent messages, decryption for received ones) are
-/// reported in addition to the common fields.
+/// reported in addition to the common fields. For signed messages the raw
+/// `gpgsig` signature is shown too.
 ///
 /// # Arguments
 ///
@@ -55,6 +66,7 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
 /// * `status` — the signature verification outcome.
 /// * `local_id` — the active repository's SHA3 user id, used to tell received
 ///   messages (addressed to the local user) from sent ones.
+/// * `signature` — the raw `gpgsig` signature, when the message is signed.
 ///
 /// # Returns
 ///
@@ -64,6 +76,7 @@ pub fn render(
     date_format: &str,
     status: &VerifyStatus,
     local_id: &str,
+    signature: Option<&[u8]>,
 ) -> String {
     let mut out = String::new();
     let line = |out: &mut String, name: &str, value: &str| {
@@ -129,6 +142,14 @@ pub fn render(
     };
     line(&mut out, "signed:", signed);
     line(&mut out, "verified:", verified);
+    if let Some(signature) = signature {
+        out.push_str("signature:\n");
+        for line in String::from_utf8_lossy(signature).lines() {
+            out.push_str("  ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
     out.push_str("message:\n");
     out.push_str("  ");
     out.push_str(&post.display_message());
@@ -184,7 +205,7 @@ mod tests {
     #[test]
     fn render_includes_common_fields() {
         let p = post(3, "a normal post");
-        let out = render(&p, "%Y/%m/%d", &VerifyStatus::Unsigned, "local");
+        let out = render(&p, "%Y/%m/%d", &VerifyStatus::Unsigned, "local", None);
         assert!(out.contains(&format!("{:<18}{}", "id:", "3")), "{out}");
         assert!(out.contains(&format!("{:<18}{}", "kind:", "post")), "{out}");
         assert!(
@@ -215,10 +236,7 @@ mod tests {
             out.contains(&format!("{:<18}{}", "commit:", "h-c3")),
             "{out}"
         );
-        let message_id = format!(
-            "{}:h-c3",
-            crate::ids::user_id("https://example.com/me.git")
-        );
+        let message_id = format!("{}:h-c3", crate::ids::user_id("https://example.com/me.git"));
         assert!(
             out.contains(&format!("{:<18}{}", "message id:", message_id)),
             "{out}"
@@ -235,7 +253,7 @@ mod tests {
     fn render_includes_follow_url() {
         let mut p = post(1, "follow https://example.com/bob.git");
         p.commit.author = "b50347c8".into();
-        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, "local");
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, "local", None);
         assert!(
             out.contains(&format!("{:<18}{}", "kind:", "follow")),
             "{out}"
@@ -255,7 +273,7 @@ mod tests {
         let local = crate::ids::user_id("https://example.com/me.git");
         let mut p = post(2, &format!("message {id} Q0lQSEVSRUQ="));
         p.plaintext = Some("hola bob".into());
-        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local);
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local, None);
         assert!(
             out.contains(&format!("{:<18}{}", "kind:", "message")),
             "{out}"
@@ -283,7 +301,7 @@ mod tests {
         let local = crate::ids::user_id("https://example.com/me.git");
         let mut p = post(2, &format!("message {local} Q0lQSEVSRUQ="));
         p.plaintext = Some("hola alice".into());
-        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local);
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local, None);
         // The recipient is the local user: a received message, decrypted with
         // the private key.
         assert!(
@@ -304,7 +322,7 @@ mod tests {
     fn render_reports_unavailable_plaintext() {
         let local = crate::ids::user_id("https://example.com/me.git");
         let p = post(2, &format!("message {local} Q0lQSEVSRUQ="));
-        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local);
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local, None);
         assert!(
             out.contains(&format!("{:<18}{}", "plaintext:", "(unavailable)")),
             "{out}"
@@ -322,7 +340,7 @@ mod tests {
             crate::ids::user_id("https://example.com/me.git")
         );
         let reply = post(4, &format!("reply {parent} nice one"));
-        let out = render(&reply, "%Y-%m-%d", &VerifyStatus::Unsigned, "local");
+        let out = render(&reply, "%Y-%m-%d", &VerifyStatus::Unsigned, "local", None);
         assert!(
             out.contains(&format!("{:<18}{}", "kind:", "reply")),
             "{out}"
@@ -333,7 +351,7 @@ mod tests {
         );
 
         let repost = post(5, &format!("repost {parent} shared"));
-        let out = render(&repost, "%Y-%m-%d", &VerifyStatus::Unsigned, "local");
+        let out = render(&repost, "%Y-%m-%d", &VerifyStatus::Unsigned, "local", None);
         assert!(
             out.contains(&format!("{:<18}{}", "kind:", "repost")),
             "{out}"
@@ -347,7 +365,7 @@ mod tests {
     #[test]
     fn render_reports_signature_status() {
         let p = post(1, "hello");
-        let valid = render(&p, "%Y-%m-%d", &VerifyStatus::Valid, "local");
+        let valid = render(&p, "%Y-%m-%d", &VerifyStatus::Valid, "local", None);
         assert!(
             valid.contains(&format!("{:<18}{}", "signed:", "yes")),
             "{valid}"
@@ -364,6 +382,7 @@ mod tests {
                 reason: "no key".into(),
             },
             "local",
+            None,
         );
         assert!(
             unverified.contains(&format!("{:<18}{}", "signed:", "yes")),
@@ -373,6 +392,25 @@ mod tests {
             unverified.contains(&format!("{:<18}{}", "verified:", "no")),
             "{unverified}"
         );
+    }
+
+    #[test]
+    fn render_includes_signature_payload() {
+        let p = post(1, "hello");
+        let signature = b"ML-DSA+SHA3-256+BASE64::QUJDREVG\nline-two";
+        let out = render(
+            &p,
+            "%Y-%m-%d",
+            &VerifyStatus::Valid,
+            "local",
+            Some(signature.as_slice()),
+        );
+        assert!(out.contains("signature:\n"), "{out}");
+        assert!(
+            out.contains("  ML-DSA+SHA3-256+BASE64::QUJDREVG\n"),
+            "{out}"
+        );
+        assert!(out.contains("  line-two\n"), "{out}");
     }
 
     #[test]
