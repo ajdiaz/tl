@@ -2660,22 +2660,41 @@ fn show_displays_post_details() {
     ok(&data, &config, &["post", "hello from show"]);
 
     let out = ok(&data, &config, &["show", "1"]);
-    assert!(out.contains("id:         1"), "show was:\n{out}");
-    assert!(out.contains("kind:       post"), "show was:\n{out}");
-    assert!(out.contains("source:     default"), "show was:\n{out}");
-    assert!(out.contains("repo:       p"), "show was:\n{out}");
-    assert!(out.contains("signed:     no"), "show was:\n{out}");
-    assert!(out.contains("verified:   -"), "show was:\n{out}");
+    assert!(
+        out.contains(&format!("{:<18}{}", "id:", "1")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("{:<18}{}", "kind:", "post")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("{:<18}{}", "source:", "default")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("{:<18}{}", "repo:", "p")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("{:<18}{}", "signed:", "no")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("{:<18}{}", "verified:", "-")),
+        "show was:\n{out}"
+    );
     assert!(out.contains("  hello from show"), "show was:\n{out}");
 
     // The account and message id derive from the repo's sha3 identity.
     let id = tl::ids::user_id("p");
     assert!(
-        out.contains(&format!("account:    {id}")),
+        out.contains(&format!("{:<18}{}", "account:", id)),
         "show was:\n{out}"
     );
+    let id_prefix = format!("{id}:");
     assert!(
-        out.contains(&format!("message id: {id}:")),
+        out.contains(&format!("{:<18}{}", "message id:", id_prefix)),
         "show was:\n{out}"
     );
 }
@@ -2708,9 +2727,18 @@ fn show_reports_signed_and_verified() {
     ok(&data, &config, &["post", "--sign", "signed details"]);
 
     let out = ok(&data, &config, &["show", "1"]);
-    assert!(out.contains("kind:       post"), "show was:\n{out}");
-    assert!(out.contains("signed:     yes"), "show was:\n{out}");
-    assert!(out.contains("verified:   yes"), "show was:\n{out}");
+    assert!(
+        out.contains(&format!("{:<18}{}", "kind:", "post")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("{:<18}{}", "signed:", "yes")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("{:<18}{}", "verified:", "yes")),
+        "show was:\n{out}"
+    );
     assert!(out.contains("  signed details"), "show was:\n{out}");
 }
 

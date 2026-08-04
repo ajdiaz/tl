@@ -359,8 +359,10 @@ message:
 date, author, account, repository, commit hash, and unique message id — plus
 kind-specific details (the followed URL of a `follow`, the parent of a
 `reply`/`repost`, the recipient of a `message`, the published key of a `key`).
-It also runs the same signature check as `tl verify` and reports it in
-`signed`/`verified`.
+A direct message also shows its encrypted `payload`, its `plaintext`, and
+where the plaintext came from (`cache` for sent messages, `decrypt` for
+received ones). It also runs the same signature check as `tl verify` and
+reports it in `signed`/`verified`.
 
 ### 📋 List your timeline
 

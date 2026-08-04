@@ -397,9 +397,12 @@
 //! SHA3 user id of its repository), the repository pull URL, the commit hash,
 //! the unique message id, and kind-specific details — the followed URL of a
 //! `follow`, the parent of a `reply`/`repost`, the recipient of a `message`,
-//! and the published key of a `key`. It also reports whether the message is
-//! signed and whether its signature verifies (the same check `tl verify`
-//! performs, including for reposts, which verify their encapsulated original).
+//! and the published key of a `key`. A direct message also reports its
+//! encrypted payload, its plaintext, and where the plaintext came from
+//! (`cache` for sent messages, `decrypt` for received ones). The command
+//! additionally reports whether the message is signed and whether its
+//! signature verifies (the same check `tl verify` performs, including for
+//! reposts, which verify their encapsulated original).
 //!
 //! ```text
 //! tl show 17

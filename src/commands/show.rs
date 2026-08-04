@@ -33,26 +33,41 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     let post = list::find_by_id(git, paths, config, repo, id)?
         .with_context(|| format!("no post with id `{id}` in the timeline"))?;
     let status = check_signature(git, paths, config, repo, id)?;
+    let local_id = config
+        .repo(repo)
+        .map(|r| crate::ids::user_id(&r.pull_url))
+        .unwrap_or_default();
     let date_format = list::resolve_date_format(None, config);
-    print!("{}", render(&post, &date_format, &status));
+    print!("{}", render(&post, &date_format, &status, &local_id));
     Ok(())
 }
 
 /// Render the details of a post as labeled text.
+///
+/// For direct messages the encrypted payload, the plaintext and its origin
+/// (the internal cache for sent messages, decryption for received ones) are
+/// reported in addition to the common fields.
 ///
 /// # Arguments
 ///
 /// * `post` — the post to describe.
 /// * `date_format` — the `strftime` format used to render the date.
 /// * `status` — the signature verification outcome.
+/// * `local_id` — the active repository's SHA3 user id, used to tell received
+///   messages (addressed to the local user) from sent ones.
 ///
 /// # Returns
 ///
 /// The rendered detail block.
-pub fn render(post: &list::Post, date_format: &str, status: &VerifyStatus) -> String {
+pub fn render(
+    post: &list::Post,
+    date_format: &str,
+    status: &VerifyStatus,
+    local_id: &str,
+) -> String {
     let mut out = String::new();
     let line = |out: &mut String, name: &str, value: &str| {
-        out.push_str(&format!("{name:<12}{value}\n"));
+        out.push_str(&format!("{name:<18}{value}\n"));
     };
     line(&mut out, "id:", &post.id.to_string());
     line(&mut out, "kind:", &post.commit.kind().to_string());
@@ -77,8 +92,27 @@ pub fn render(post: &list::Post, date_format: &str, status: &VerifyStatus) -> St
             }
         }
         PostKind::Message => {
-            if let Some(recipient) = git::message_recipient_id(&post.commit.message) {
-                line(&mut out, "to:", recipient);
+            let recipient = git::message_recipient_id(&post.commit.message);
+            if let Some(id) = recipient {
+                line(&mut out, "to:", id);
+            }
+            if let Some(payload) = git::message_text(&post.commit.message) {
+                line(&mut out, "payload:", payload);
+            }
+            match &post.plaintext {
+                Some(plain) => {
+                    line(&mut out, "plaintext:", plain);
+                    let origin = if recipient == Some(local_id) {
+                        "decrypt"
+                    } else {
+                        "cache"
+                    };
+                    line(&mut out, "plaintext source:", origin);
+                }
+                None => {
+                    line(&mut out, "plaintext:", "(unavailable)");
+                    line(&mut out, "plaintext source:", "-");
+                }
             }
         }
         PostKind::Key => {
@@ -150,33 +184,50 @@ mod tests {
     #[test]
     fn render_includes_common_fields() {
         let p = post(3, "a normal post");
-        let out = render(&p, "%Y/%m/%d", &VerifyStatus::Unsigned);
-        assert!(out.contains("id:         3\n"), "{out}");
-        assert!(out.contains("kind:       post\n"), "{out}");
-        assert!(out.contains("source:     main\n"), "{out}");
-        assert!(out.contains("date:       2026/08/05\n"), "{out}");
-        assert!(out.contains("author:     alice\n"), "{out}");
+        let out = render(&p, "%Y/%m/%d", &VerifyStatus::Unsigned, "local");
+        assert!(out.contains(&format!("{:<18}{}", "id:", "3")), "{out}");
+        assert!(out.contains(&format!("{:<18}{}", "kind:", "post")), "{out}");
+        assert!(
+            out.contains(&format!("{:<18}{}", "source:", "main")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "date:", "2026/08/05")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "author:", "alice")),
+            "{out}"
+        );
         assert!(
             out.contains(&format!(
-                "account:    {}\n",
+                "{:<18}{}",
+                "account:",
                 crate::ids::user_id("https://example.com/me.git")
             )),
             "{out}"
         );
         assert!(
-            out.contains("repo:       https://example.com/me.git\n"),
+            out.contains(&format!("{:<18}{}", "repo:", "https://example.com/me.git")),
             "{out}"
         );
-        assert!(out.contains("commit:     h-c3\n"), "{out}");
         assert!(
-            out.contains(&format!(
-                "message id: {}:h-c3\n",
-                crate::ids::user_id("https://example.com/me.git")
-            )),
+            out.contains(&format!("{:<18}{}", "commit:", "h-c3")),
             "{out}"
         );
-        assert!(out.contains("signed:     no\n"), "{out}");
-        assert!(out.contains("verified:   -\n"), "{out}");
+        let message_id = format!(
+            "{}:h-c3",
+            crate::ids::user_id("https://example.com/me.git")
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "message id:", message_id)),
+            "{out}"
+        );
+        assert!(out.contains(&format!("{:<18}{}", "signed:", "no")), "{out}");
+        assert!(
+            out.contains(&format!("{:<18}{}", "verified:", "-")),
+            "{out}"
+        );
         assert!(out.contains("  a normal post\n"), "{out}");
     }
 
@@ -184,23 +235,84 @@ mod tests {
     fn render_includes_follow_url() {
         let mut p = post(1, "follow https://example.com/bob.git");
         p.commit.author = "b50347c8".into();
-        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned);
-        assert!(out.contains("kind:       follow\n"), "{out}");
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, "local");
         assert!(
-            out.contains("followed:   https://example.com/bob.git\n"),
+            out.contains(&format!("{:<18}{}", "kind:", "follow")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
+                "{:<18}{}",
+                "followed:", "https://example.com/bob.git"
+            )),
             "{out}"
         );
     }
 
     #[test]
-    fn render_includes_message_recipient_and_plaintext() {
+    fn render_includes_message_details_for_sent_messages() {
         let id = crate::ids::user_id("https://example.com/bob.git");
+        let local = crate::ids::user_id("https://example.com/me.git");
         let mut p = post(2, &format!("message {id} Q0lQSEVSRUQ="));
         p.plaintext = Some("hola bob".into());
-        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned);
-        assert!(out.contains("kind:       message\n"), "{out}");
-        assert!(out.contains(&format!("to:         {id}\n")), "{out}");
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local);
+        assert!(
+            out.contains(&format!("{:<18}{}", "kind:", "message")),
+            "{out}"
+        );
+        assert!(out.contains(&format!("{:<18}{}", "to:", id)), "{out}");
+        // The recipient is not the local user, so this is a sent message whose
+        // plaintext comes from the cache. The payload is shown as-is.
+        assert!(
+            out.contains(&format!("{:<18}{}", "payload:", "Q0lQSEVSRUQ=")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "plaintext:", "hola bob")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "plaintext source:", "cache")),
+            "{out}"
+        );
         assert!(out.contains("  hola bob\n"), "{out}");
+    }
+
+    #[test]
+    fn render_includes_message_details_for_received_messages() {
+        let local = crate::ids::user_id("https://example.com/me.git");
+        let mut p = post(2, &format!("message {local} Q0lQSEVSRUQ="));
+        p.plaintext = Some("hola alice".into());
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local);
+        // The recipient is the local user: a received message, decrypted with
+        // the private key.
+        assert!(
+            out.contains(&format!("{:<18}{}", "payload:", "Q0lQSEVSRUQ=")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "plaintext:", "hola alice")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "plaintext source:", "decrypt")),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn render_reports_unavailable_plaintext() {
+        let local = crate::ids::user_id("https://example.com/me.git");
+        let p = post(2, &format!("message {local} Q0lQSEVSRUQ="));
+        let out = render(&p, "%Y-%m-%d", &VerifyStatus::Unsigned, &local);
+        assert!(
+            out.contains(&format!("{:<18}{}", "plaintext:", "(unavailable)")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "plaintext source:", "-")),
+            "{out}"
+        );
     }
 
     #[test]
@@ -210,22 +322,40 @@ mod tests {
             crate::ids::user_id("https://example.com/me.git")
         );
         let reply = post(4, &format!("reply {parent} nice one"));
-        let out = render(&reply, "%Y-%m-%d", &VerifyStatus::Unsigned);
-        assert!(out.contains("kind:       reply\n"), "{out}");
-        assert!(out.contains(&format!("parent:     {parent}\n")), "{out}");
+        let out = render(&reply, "%Y-%m-%d", &VerifyStatus::Unsigned, "local");
+        assert!(
+            out.contains(&format!("{:<18}{}", "kind:", "reply")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "parent:", parent)),
+            "{out}"
+        );
 
         let repost = post(5, &format!("repost {parent} shared"));
-        let out = render(&repost, "%Y-%m-%d", &VerifyStatus::Unsigned);
-        assert!(out.contains("kind:       repost\n"), "{out}");
-        assert!(out.contains(&format!("parent:     {parent}\n")), "{out}");
+        let out = render(&repost, "%Y-%m-%d", &VerifyStatus::Unsigned, "local");
+        assert!(
+            out.contains(&format!("{:<18}{}", "kind:", "repost")),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!("{:<18}{}", "parent:", parent)),
+            "{out}"
+        );
     }
 
     #[test]
     fn render_reports_signature_status() {
         let p = post(1, "hello");
-        let valid = render(&p, "%Y-%m-%d", &VerifyStatus::Valid);
-        assert!(valid.contains("signed:     yes\n"), "{valid}");
-        assert!(valid.contains("verified:   yes\n"), "{valid}");
+        let valid = render(&p, "%Y-%m-%d", &VerifyStatus::Valid, "local");
+        assert!(
+            valid.contains(&format!("{:<18}{}", "signed:", "yes")),
+            "{valid}"
+        );
+        assert!(
+            valid.contains(&format!("{:<18}{}", "verified:", "yes")),
+            "{valid}"
+        );
 
         let unverified = render(
             &p,
@@ -233,9 +363,16 @@ mod tests {
             &VerifyStatus::Unverified {
                 reason: "no key".into(),
             },
+            "local",
         );
-        assert!(unverified.contains("signed:     yes\n"), "{unverified}");
-        assert!(unverified.contains("verified:   no\n"), "{unverified}");
+        assert!(
+            unverified.contains(&format!("{:<18}{}", "signed:", "yes")),
+            "{unverified}"
+        );
+        assert!(
+            unverified.contains(&format!("{:<18}{}", "verified:", "no")),
+            "{unverified}"
+        );
     }
 
     #[test]
