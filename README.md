@@ -180,7 +180,9 @@ replied to 7e047ff8...:35880afb...: thanks, that clears it up
 
 The reply is committed as `reply <parent-id> <text>` — where `<parent-id>` is
 the unique id of the message being answered (`sha3(repo_url):<commit>`) — and
-`tl list` threads it directly below its parent. Replies support `--attach` too.
+`tl list` threads it directly below its parent. Replies support `--attach` too,
+and can be signed with `--sign` / `--signer` / `--sign-tool` exactly like
+posts (see 🛡️ Sign and verify posts).
 
 ### 🔁 Repost a message
 
@@ -196,7 +198,9 @@ of the shared message. The **original message is encapsulated verbatim**: its
 raw commit object — including its `gpgsig` signature header, if any — is copied
 into `REPOST/<commit>/original` inside your timeline, so the shared content and
 its signature stay verifiable forever. `tl verify` on a repost checks the
-encapsulated original, not the (possibly unsigned) repost commit.
+encapsulated original, not the (possibly unsigned) repost commit. Reposts can
+also be signed themselves with `--sign` / `--signer` / `--sign-tool` (see 🛡️
+Sign and verify posts).
 
 ### 🔒 Send an encrypted message
 
@@ -338,21 +342,24 @@ push URLs, your SHA3 user id, message count, and how many users you follow.
 Drill into any message shown by `tl list`, using its sequential id:
 
 ```console
-$ tl show 8
-id:         8
-kind:       key
-source:     pepe
-date:       2026-08-05 11:45:23
-author:     0d46ef7294e2770beff9d214cbdb190bfff1ed2b5b388664e5fb028080201df6
-account:    575b65bf2b10cc25b1339661252bd16aa0c3595cd7fcdb55aece66992ff2e6f8
-repo:       file:///home/alice/.local/share/tl/repos/pepe/timeline
-commit:     b939f6bbf5069d7db9f519cb6060a3e878b0e236
-message id: 575b65bf...:b939f6bb...
-key:        a63fac45721fc223
-signed:     no
-verified:   -
+$ tl show 17
+id:               17
+kind:             message
+source:           test1
+date:             2026-08-05 13:13:28
+author:           b50347c8a99bd8ea57618a8cc94e783a2a5b0bddcf64798fb03332b8d2f86db2
+account:          b50347c8a99bd8ea57618a8cc94e783a2a5b0bddcf64798fb03332b8d2f86db2
+repo:             file:///tmp/test1
+commit:           78e26a748e5ac3de430016f45a81f3ca64547bc5
+message id:       b50347c8...:78e26a74...
+to:               575b65bf2b10cc25b1339661252bd16aa0c3595cd7fcdb55aece66992ff2e6f8
+payload:          TUwtS0VNK1hDaGE...
+plaintext:        hola desde cache
+plaintext source: cache
+signed:           no
+verified:         -
 message:
-  a63fac45721fc223
+  hola desde cache
 ```
 
 `show` prints the message content plus its metadata — kind, source timeline,
@@ -502,6 +509,10 @@ reply answers).
 | `--config <PATH>`  | Override the configuration file path.         |
 | `--data <PATH>`    | Override the data root directory.             |
 | `--repo <NAME>`    | Repository to operate on (defaults to the first created). |
+| `--no-color`       | Never emit ANSI colors, even on a terminal.   |
+| `--force-color`    | Always emit ANSI colors, even when piped.     |
+| `--help`           | Print help information.                       |
+| `--version`        | Print version information.                    |
 
 ## 🧬 Identity
 
@@ -547,6 +558,24 @@ sign = false
 ```
 
 See `config/tl.toml.sample` for a commented example.
+
+Every command-line option is also available as a config-file key, with the
+precedence **CLI flag > config value > built-in default**. The full set of
+sections and keys:
+
+| Section            | Keys |
+|--------------------|------|
+| top-level          | `default_repo`, `data_dir` |
+| `[repo.<name>]`    | `pull_url`, `push_url`, `following` (sha3 id → URL), `aliases` (sha3 id → display alias) |
+| `[create]`         | `pull_url`, `push_url` |
+| `[list]`           | `limit`, `no_follow`, `reverse`, `format`, `fields`, `date_format`, `show_orphans`, `kind_post_char`, `kind_follow_char`, `kind_reply_char`, `kind_repost_char`, `kind_message_char`, `kind_key_char`, `kind_signed_char`, `user_char`, `color`, `colors`, `color_signed_char`, `color_message_url`, `regex_message_url`, `color_mention`, `regex_mention`, `reply_indent` |
+| `[post]`           | `sign`, `regex_mention` |
+| `[reply]`          | `sign` |
+| `[repost]`         | `sign` |
+| `[sign]`           | `program`, `key`, `gpg_program`, `tool` |
+
+`data_dir` (the full data root, equivalent to `--data`) is read first so the
+rest of the configuration can resolve relative to it.
 
 ## 🛠️ Building
 

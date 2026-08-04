@@ -4,6 +4,7 @@ tl \- a social network built on top of git
 .SH SYNOPSIS
 .B tl
 [\fI--config\fR \fIPATH\fR] [\fI--data\fR \fIPATH\fR] [\fI--repo\fR \fINAME\fR]
+[\fI--no-color\fR | \fI--force-color\fR] [\fI--help\fR | \fI--version\fR]
 .I COMMAND
 [\fIOPTIONS\fR]
 .SH DESCRIPTION
@@ -111,8 +112,10 @@ Direct messages sent to a followed user live on a branch named with that
 user's SHA3 id inside the active timeline, and messages received live on a
 branch named with the local user's SHA3 id inside the sender's timeline. Both
 are listed. Received messages are decrypted for display when the local private
-key is available in the repository-owned keyring; otherwise the base64
-ciphertext is shown.
+key is available in the repository-owned keyring, and sent messages are shown
+with their plaintext read back from the internal cache. A message whose
+plaintext is unavailable is rendered as \(lq(encrypted message)\(rq; the
+ciphertext is never displayed.
 .PP
 Replies are threaded directly below the message they answer, indented by two
 spaces per nesting level (tunable with
@@ -145,7 +148,8 @@ Keep replies whose original message is not present in any timeline.
 .BI "\-\-format " FORMAT
 Output format: \(lqtable\(rq (default) or \(lqjson\(rq. JSON emits an array of
 posts with id, source, kind, date, message, message_id, and (for replies)
-parent_id.
+parent_id; the message field of a direct message holds the decrypted plaintext
+when it is available.
 .TP
 .BI "\-\-fields " FIELDS
 Comma-separated columns for the table output. Defaults to
@@ -380,7 +384,11 @@ the subject
 .BI "message " RECIPIENT\-ID " " CIPHERTEXT .
 The branch is exchanged with the recipient by
 .BR "tl sync" .
-The message never appears in the mainline commits of the timeline.
+The message never appears in the mainline commits of the timeline; the
+sender's plaintext is cached outside the repository (under the data
+directory) so
+.B "tl list"
+can show it back, and the timeline itself never carries plaintext.
 .TP
 .I USER
 The recipient: a followed user's alias, SHA3 id, or pull URL.
@@ -398,7 +406,9 @@ identified by its sequential id. The commit's
 .B gpgsig
 header is checked with the external
 .B pqp
-tool.
+tool (or the
+.B gpg
+binary for OpenPGP signatures).
 For a repost, the verified content is the encapsulated original commit stored
 under
 .BR REPOST/<commit>/original :
@@ -436,13 +446,22 @@ the recipient of a
 .BR message ,
 and the published key of a
 .BR key .
+A direct message also reports its encrypted
+.B payload ,
+its
+.B plaintext ,
+and the plaintext's origin
+.B plaintext source
+(\fBcache\fR for sent messages, \fBdecrypt\fR for received ones).
 The same signature check as
 .BR "tl verify"
 is run and reported in the
 .B signed
 and
 .B verified
-fields.
+fields, and the raw
+.B signature
+payload of signed messages is printed.
 .TP
 .I ID
 The sequential id of the post to show (from
@@ -519,12 +538,58 @@ holds the user's private keys (imported manually, never written by
 .BR tl ,
 never stored in any repository).
 .TP
+.I $XDG_DATA_HOME/tl/cache/messages
+Plaintext of sent direct messages, cached by
+.BR "tl message"
+so the sender can read their own words back; never part of any repository.
+.TP
 .I $XDG_CONFIG_HOME/tl/tl.toml
 The configuration file: repositories, followed users, and aliases.
 .SH CONFIGURATION
 The configuration file is TOML. See
 .B config/tl.toml.sample
-in the source tree for a commented example. The
+in the source tree for a commented example. Every command-line option is also
+available as a config-file key, with the precedence CLI flag > config value >
+built-in default. The sections and keys are:
+.TP
+.B top-level
+.BR default_repo ", " data_dir .
+.TP
+.B [repo.<name>]
+One section per repository:
+.BR pull_url ", " push_url ,
+.B following
+(sha3 user id to repository URL) and
+.B aliases
+(sha3 user id to display alias).
+.TP
+.B [create]
+.BR pull_url ", " push_url .
+.TP
+.B [list]
+.BR limit ", " no_follow ", " reverse ", " format ", " fields ", "
+.BR date_format ", " show_orphans ,
+kind characters (
+.BR kind_post_char ", " kind_follow_char ", " kind_reply_char ", "
+.BR kind_repost_char ", " kind_message_char ", " kind_key_char ", "
+.BR kind_signed_char ),
+.BR user_char ", " color ", " colors ", " color_signed_char ", "
+.BR color_message_url ", " regex_message_url ", " color_mention ", "
+.BR regex_mention ", " reply_indent .
+.TP
+.B [post]
+.BR sign ", " regex_mention .
+.TP
+.B [reply]
+.BR sign .
+.TP
+.B [repost]
+.BR sign .
+.TP
+.B [sign]
+.BR program ", " key ", " gpg_program ", " tool .
+.PP
+The
 .B [sign]
 section configures the
 .B pqp
@@ -533,13 +598,10 @@ program path, the
 program path used to verify OpenPGP-signed posts, the default signing key
 (required only when the active repository holds several keys), and the default
 signing tool
-.B tool
-. The
+.BR tool .
+The
 .B [list]
-section tunes the table output (kind characters including
-.BR kind_message_char ,
-.BR kind_key_char ,
-colors, date format), and the
+section tunes the table output (kind characters, colors, date format), and the
 .B [post] ,
 .B [reply]
 and

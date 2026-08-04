@@ -83,6 +83,16 @@
 //! under `FOLLOW/<sha3-of-url>` inside the active repository's timeline, and
 //! records the follow as a commit in the timeline.
 //!
+//! ```text
+//! tl follow https://git.example.com/u/bob.git --alias bob
+//! ```
+//!
+//! Options:
+//!
+//! * `<URL>` — the pull URL of the timeline to follow (required).
+//! * `--alias <NAME>` — optional local alias for the followed user, stored in
+//!   the configuration file only.
+//!
 //! ### `git`
 //!
 //! Runs raw `git` commands inside the active repository's timeline, so
@@ -97,16 +107,6 @@
 //! Options:
 //!
 //! * `<ARGS>...` — the raw arguments passed through to `git`.
-//!
-//! ```text
-//! tl follow https://git.example.com/u/bob.git --alias bob
-//! ```
-//!
-//! Options:
-//!
-//! * `<URL>` — the pull URL of the timeline to follow (required).
-//! * `--alias <NAME>` — optional local alias for the followed user, stored in
-//!   the configuration file only.
 //!
 //! ### `info`
 //!
@@ -195,9 +195,9 @@
 //!   when the flag is absent.
 //!
 //! Signed posts are flagged in the table: the kind name becomes `post+signed`,
-//! `follow+signed` or `reply+signed`, and the `kind_char` column shows the
-//! signed character followed by the kind character (e.g. `✹💬`), so the kind
-//! is never lost.
+//! `follow+signed`, `reply+signed`, `repost+signed`, `message+signed` or
+//! `key+signed`, and the `kind_char` column shows the signed character followed
+//! by the kind character (e.g. `✹💬`), so the kind is never lost.
 //! * `--color-<field> <SPEC>` — the color of a table column, as
 //!   `foreground,background,modifier` (e.g. `red,yellow,bold` or
 //!   `196,238,underline`). Colors may be named or a 256-color index; modifiers
@@ -274,7 +274,8 @@
 //!
 //! Verifies the signature of a post shown in `tl list`, identified by its
 //! sequential id. The commit's `gpgsig` header is checked with the external
-//! `pqp` tool (see [`sign`] and the `[sign]` config section).
+//! `pqp` tool — or `gpg` for OpenPGP signatures — (see [`sign`] and the `[sign]`
+//! config section).
 //!
 //! For a repost, the verified content is the encapsulated original commit
 //! stored under `REPOST/<commit>/original` (see the `repost` command): its
@@ -438,6 +439,12 @@
 //! * `--data <PATH>` — override the directory that holds the repositories.
 //! * `--repo <NAME>` — the repository to operate on; defaults to the first
 //!   created.
+//! * `--no-color` — never emit ANSI color codes, even when stdout is a
+//!   terminal.
+//! * `--force-color` — always emit ANSI color codes, even when stdout is not a
+//!   terminal.
+//! * `--help` — print help information.
+//! * `--version` — print version information.
 //!
 //! ## Configuration
 //!
@@ -451,6 +458,9 @@
 //! precedence **CLI flag > config file > built-in default**. Sections:
 //!
 //! * top-level `default_repo` and `data_dir`
+//! * `[repo.<name>]`: `pull_url`, `push_url`, `following` (sha3 user id →
+//!   repository URL) and `aliases` (sha3 user id → display alias) — one section
+//!   per repository
 //! * `[create]`: `pull_url`, `push_url`
 //! * `[list]`: `limit`, `no_follow`, `reverse`, `format`, `fields`,
 //!   `date_format`, `show_orphans`, kind chars (including `kind_message_char`
@@ -506,6 +516,11 @@
 //! * Unique message ids: `sha3(repo_url):<commit>` — see [`git::message_id`].
 //!   Replies and reposts reference their original message by this id in the
 //!   commit subject.
+//! * Direct messages: a `message <recipient-id> <payload>` commit on the
+//!   `refs/heads/<recipient-id>` branch of the sender's timeline; the sender's
+//!   plaintext is cached under `cache/messages/` and never committed.
+//! * Public keys: `PUBKEY` (plus the format-specific `PQPKEY`/`PGPKEY`) at the
+//!   timeline root, committed with a `key <key-id>` subject.
 //! * Repost encapsulation: `REPOST/<commit>/original` stores the raw commit
 //!   object of the shared message, so its signature stays verifiable.
 //! * Git log format for posts: `%H\x1f%an\x1f%aI\x1f%s` (commit, author, ISO
