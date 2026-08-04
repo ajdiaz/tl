@@ -18,7 +18,8 @@
 //! ## Commands
 //!
 //! The available commands are `create`, `crypto`, `follow`, `git`, `info`,
-//! `list`, `message`, `post`, `reply`, `repost`, `reset`, `sync` and `verify`.
+//! `list`, `message`, `post`, `reply`, `repost`, `reset`, `show`, `sync` and
+//! `verify`.
 //!
 //! ### `create`
 //!
@@ -387,6 +388,26 @@
 //! ```
 //!
 //! `reset` has no options of its own.
+//!
+//! ### `show`
+//!
+//! Prints the details of a single post identified by the sequential id shown by
+//! `tl list`. The output covers the post's content and its metadata: the
+//! message kind, the timeline it came from, its date, author, account (the
+//! SHA3 user id of its repository), the repository pull URL, the commit hash,
+//! the unique message id, and kind-specific details — the followed URL of a
+//! `follow`, the parent of a `reply`/`repost`, the recipient of a `message`,
+//! and the published key of a `key`. It also reports whether the message is
+//! signed and whether its signature verifies (the same check `tl verify`
+//! performs, including for reposts, which verify their encapsulated original).
+//!
+//! ```text
+//! tl show 17
+//! ```
+//!
+//! Options:
+//!
+//! * `<ID>` — the sequential id of the post to show (from `tl list`).
 //!
 //! ### `sync`
 //!

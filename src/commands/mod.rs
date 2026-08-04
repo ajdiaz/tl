@@ -14,6 +14,7 @@
 //! * [`repost`] — share an existing message (with its signature) on your
 //!   timeline.
 //! * [`reset`] — discard any dirty files in a repository's timeline.
+//! * [`show`] — print the details of a single post.
 //! * [`sync`] — pull new messages from your remote and followed users.
 //! * [`verify`] — verify the signature of a post.
 //!
@@ -32,5 +33,6 @@ pub mod post;
 pub mod reply;
 pub mod repost;
 pub mod reset;
+pub mod show;
 pub mod sync;
 pub mod verify;

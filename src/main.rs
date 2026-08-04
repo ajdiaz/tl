@@ -99,6 +99,8 @@ enum Command {
     Repost(RepostArgs),
     /// Discard any dirty files in a repository's timeline.
     Reset,
+    /// Show the details of a single post.
+    Show(ShowArgs),
     /// Update your local timeline with new messages from your remote and the
     /// users you follow.
     Sync,
@@ -360,6 +362,12 @@ struct VerifyArgs {
     id: usize,
 }
 
+#[derive(Debug, Args)]
+struct ShowArgs {
+    /// Sequential id of the post to show, as shown by `tl list`.
+    id: usize,
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
@@ -597,6 +605,11 @@ fn run() -> Result<ExitCode> {
         Command::Reset => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             commands::reset::run(&git, &paths, &repo)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Show(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            commands::show::run(&git, &paths, &config, &repo, args.id)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Sync => {

@@ -420,6 +420,33 @@ keyrings are never modified.
 .TP
 .I ID
 The sequential id of the post to verify.
+.SS show
+Print the details of a single post identified by the sequential id shown by
+.BR "tl list" :
+its kind, source timeline, date, author, account (the SHA3 user id of its
+repository), repository pull URL, commit hash, unique message id, and the
+message content. Kind-specific fields are included when relevant: the followed
+URL of a
+.BR follow ,
+the parent of a
+.B reply
+or
+.BR repost ,
+the recipient of a
+.BR message ,
+and the published key of a
+.BR key .
+The same signature check as
+.BR "tl verify"
+is run and reported in the
+.B signed
+and
+.B verified
+fields.
+.TP
+.I ID
+The sequential id of the post to show (from
+.BR "tl list" ).
 .SS reset
 Discard any dirty files in the active repository's timeline by running
 .BR "git reset --hard" ,

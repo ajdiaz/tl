@@ -14,6 +14,7 @@ _tl() {
         'reply:Reply to a post shown in the timeline'
         'repost:Share a post on your own timeline'
         'reset:Discard dirty files in a repository timeline'
+        'show:Show the details of a single post'
         'sync:Update your local timeline with new messages'
         'verify:Verify the signature of a post'
     )
@@ -137,6 +138,11 @@ _tl() {
                 reset)
                     _arguments \
                         '--help[Print help information]'
+                    ;;
+                show)
+                    _arguments \
+                        '--help[Print help information]' \
+                        '1:id:'
                     ;;
                 sync)
                     _arguments \

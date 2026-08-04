@@ -2645,3 +2645,90 @@ fn post_sign_with_signer_picks_key() {
     let raw = git(&timeline, &["cat-file", "commit", "HEAD"]);
     assert!(raw.contains("gpgsig"), "commit:\n{raw}");
 }
+
+#[test]
+fn show_displays_post_details() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "hello from show"]);
+
+    let out = ok(&data, &config, &["show", "1"]);
+    assert!(out.contains("id:         1"), "show was:\n{out}");
+    assert!(out.contains("kind:       post"), "show was:\n{out}");
+    assert!(out.contains("source:     default"), "show was:\n{out}");
+    assert!(out.contains("repo:       p"), "show was:\n{out}");
+    assert!(out.contains("signed:     no"), "show was:\n{out}");
+    assert!(out.contains("verified:   -"), "show was:\n{out}");
+    assert!(out.contains("  hello from show"), "show was:\n{out}");
+
+    // The account and message id derive from the repo's sha3 identity.
+    let id = tl::ids::user_id("p");
+    assert!(
+        out.contains(&format!("account:    {id}")),
+        "show was:\n{out}"
+    );
+    assert!(
+        out.contains(&format!("message id: {id}:")),
+        "show was:\n{out}"
+    );
+}
+
+#[test]
+fn show_reports_signed_and_verified() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let identity = tl::ids::user_id("p");
+    let fake_bin = fake_pqp_signing(dir.path(), &identity, &["fake-key"]);
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\n",
+            fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    ok(&data, &config, &["post", "--sign", "signed details"]);
+
+    let out = ok(&data, &config, &["show", "1"]);
+    assert!(out.contains("kind:       post"), "show was:\n{out}");
+    assert!(out.contains("signed:     yes"), "show was:\n{out}");
+    assert!(out.contains("verified:   yes"), "show was:\n{out}");
+    assert!(out.contains("  signed details"), "show was:\n{out}");
+}
+
+#[test]
+fn show_requires_existing_id() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let out = tl(&data, &config, &["show", "99"]);
+    assert!(!out.status.success(), "show of a missing id must fail");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("no post with id"),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

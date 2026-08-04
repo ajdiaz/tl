@@ -333,6 +333,35 @@ follows:    3
 Shows everything about a repository's timeline: its name and location, pull and
 push URLs, your SHA3 user id, message count, and how many users you follow.
 
+### 🔎 Show a single post
+
+Drill into any message shown by `tl list`, using its sequential id:
+
+```console
+$ tl show 8
+id:         8
+kind:       key
+source:     pepe
+date:       2026-08-05 11:45:23
+author:     0d46ef7294e2770beff9d214cbdb190bfff1ed2b5b388664e5fb028080201df6
+account:    575b65bf2b10cc25b1339661252bd16aa0c3595cd7fcdb55aece66992ff2e6f8
+repo:       file:///home/alice/.local/share/tl/repos/pepe/timeline
+commit:     b939f6bbf5069d7db9f519cb6060a3e878b0e236
+message id: 575b65bf...:b939f6bb...
+key:        a63fac45721fc223
+signed:     no
+verified:   -
+message:
+  a63fac45721fc223
+```
+
+`show` prints the message content plus its metadata — kind, source timeline,
+date, author, account, repository, commit hash, and unique message id — plus
+kind-specific details (the followed URL of a `follow`, the parent of a
+`reply`/`repost`, the recipient of a `message`, the published key of a `key`).
+It also runs the same signature check as `tl verify` and reports it in
+`signed`/`verified`.
+
 ### 📋 List your timeline
 
 ```console

@@ -39,6 +39,56 @@ use crate::sign::{GpgSigner, PqpSigner, Signer};
 ///
 /// `Ok(())` when the post carries a valid signature.
 pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize) -> Result<()> {
+    match check_signature(git, paths, config, repo, id)? {
+        VerifyStatus::Valid => {
+            eprintln!("verified: post `{id}` has a valid signature");
+            Ok(())
+        }
+        VerifyStatus::Unsigned => bail!("post `{id}` is not signed"),
+        VerifyStatus::Unverified { reason } => bail!("cannot verify post `{id}`: {reason}"),
+    }
+}
+
+/// The outcome of checking a post's signature.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifyStatus {
+    /// The message carries no signature.
+    Unsigned,
+    /// The signature is present and valid.
+    Valid,
+    /// The signature could not be verified (key unavailable or invalid).
+    Unverified {
+        /// Why verification could not establish validity.
+        reason: String,
+    },
+}
+
+/// Check the signature of a post without printing a verdict.
+///
+/// Resolves the post by its sequential id, extracts its `gpgsig` (for a repost
+/// the encapsulated original commit), and tries the keys the user holds
+/// locally before importing the author's published key. This is the reusable
+/// core of both `tl verify` and `tl show`.
+///
+/// # Arguments
+///
+/// * `git` — the git backend to operate on.
+/// * `paths` — resolved filesystem layout.
+/// * `config` — configuration holding the repositories and signer settings.
+/// * `repo` — the name of the repository.
+/// * `id` — the sequential id of the post to check.
+///
+/// # Returns
+///
+/// The verification status, or an error when the post cannot be resolved or
+/// its content cannot be read.
+pub fn check_signature(
+    git: &dyn Git,
+    paths: &Paths,
+    config: &Config,
+    repo: &str,
+    id: usize,
+) -> Result<VerifyStatus> {
     let timeline = paths.timeline(repo);
     if !timeline.exists() {
         bail!(
@@ -50,44 +100,12 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     let post = list::find_by_id(git, paths, config, repo, id)?
         .with_context(|| format!("no post with id `{id}` in the timeline"))?;
 
-    // A repost shares the content of an earlier message; the message being
-    // verified is the encapsulated original commit stored in the repost, whose
-    // commit object may carry its own signature. Anything else is verified as
-    // itself.
-    let (content, author_dir, label) = if post.commit.kind() == PostKind::Repost {
-        let original_id = git::repost_parent_id(&post.commit.message)
-            .context("repost subject has no parent id")?;
-        let (owner_id, commit_hash) = original_id
-            .split_once(':')
-            .context("malformed repost parent id")?;
-        let enc = format!("{REPOST_DIR}/{commit_hash}/{ORIGINAL_FILE}");
-        let content = git
-            .cat_file(&timeline, &enc)
-            .with_context(|| format!("cannot read encapsulated original of post `{id}`"))?;
-        let author_dir = if owner_id == user_id(&pull_url(config, repo)) {
-            timeline.clone()
-        } else {
-            paths.follow(repo).join(owner_id)
-        };
-        (content, author_dir, original_id.to_string())
-    } else {
-        // The commit object lives in the repository the post was posted to:
-        // the local timeline for our own posts, or the followed submodule
-        // otherwise.
-        let repo_dir = if post.repo_url == pull_url(config, repo) {
-            timeline.clone()
-        } else {
-            paths.follow(repo).join(user_id(&post.repo_url))
-        };
-        (
-            git.cat_commit(&repo_dir, &post.commit.hash)?,
-            repo_dir,
-            post.repo_url.clone(),
-        )
-    };
+    let (content, author_dir, label) = post_content(git, paths, config, repo, &post)?;
 
-    let (payload, signature) = git::extract_commit_signature(&content)
-        .with_context(|| format!("post `{id}` is not signed"))?;
+    let (payload, signature) = match git::extract_commit_signature(&content) {
+        Some(pair) => pair,
+        None => return Ok(VerifyStatus::Unsigned),
+    };
 
     // First try the keys the user holds locally. The PQP signer covers keys in
     // the user's default keyring; for OpenPGP signatures the tl-owned private
@@ -104,8 +122,7 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
                     keyring,
                 );
                 if signer.verify(&signature, &payload).is_ok() {
-                    eprintln!("verified: post `{id}` has a valid signature");
-                    return Ok(());
+                    return Ok(VerifyStatus::Valid);
                 }
             }
         }
@@ -114,8 +131,7 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
             if homedir.exists() {
                 let signer = GpgSigner::new(config.gpg_program(), "", homedir);
                 if signer.verify(&signature, &payload).is_ok() {
-                    eprintln!("verified: post `{id}` has a valid signature");
-                    return Ok(());
+                    return Ok(VerifyStatus::Valid);
                 }
             }
         }
@@ -125,11 +141,12 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
     // followed timeline and verify against a tl-owned keyring.
     let key_file = author_dir.join(format.key_file());
     if !key_file.is_file() {
-        bail!(
-            "cannot verify post `{id}`: the author's public key is not available; \
-             publish a `{}` file in the root of `{label}`",
-            format.key_file(),
-        );
+        return Ok(VerifyStatus::Unverified {
+            reason: format!(
+                "the author's public key is not available; publish a `{}` file in the root of `{label}`",
+                format.key_file()
+            ),
+        });
     }
 
     let program = match format {
@@ -137,19 +154,75 @@ pub fn run(git: &dyn Git, paths: &Paths, config: &Config, repo: &str, id: usize)
         SigFormat::Pqp => config.sign_program(),
     };
     let keyring = Keyring::new(paths);
-    keyring
+    match keyring
         .import(program, format, &key_file)
-        .with_context(|| {
-            format!(
-                "cannot import the author's `{}` public key",
-                format.key_file()
-            )
-        })?;
-    keyring
-        .verify(program, format, &signature, &payload)
-        .with_context(|| format!("signature of post `{id}` is invalid"))?;
-    eprintln!("verified: post `{id}` has a valid signature");
-    Ok(())
+        .and_then(|_| keyring.verify(program, format, &signature, &payload))
+    {
+        Ok(()) => Ok(VerifyStatus::Valid),
+        Err(err) => Ok(VerifyStatus::Unverified {
+            reason: format!("signature is invalid: {err:#}"),
+        }),
+    }
+}
+
+/// The raw content, author directory and label of the message being verified.
+///
+/// A repost (`repost <id> <text>`) encapsulates the original commit object
+/// verbatim under `REPOST/<hash>/original`, so the message being verified is
+/// that encapsulated original rather than the (possibly unsigned) repost
+/// commit itself. Anything else is verified as its own commit object.
+///
+/// # Arguments
+///
+/// * `git` — the git backend to operate on.
+/// * `paths` — resolved filesystem layout.
+/// * `config` — configuration holding the repositories.
+/// * `repo` — the name of the repository.
+/// * `post` — the post being verified.
+///
+/// # Returns
+///
+/// The raw commit content, the directory holding the author's public key, and
+/// a human label for the author.
+fn post_content(
+    git: &dyn Git,
+    paths: &Paths,
+    config: &Config,
+    repo: &str,
+    post: &list::Post,
+) -> Result<(Vec<u8>, std::path::PathBuf, String)> {
+    let timeline = paths.timeline(repo);
+    if post.commit.kind() == PostKind::Repost {
+        let original_id = git::repost_parent_id(&post.commit.message)
+            .context("repost subject has no parent id")?;
+        let (owner_id, commit_hash) = original_id
+            .split_once(':')
+            .context("malformed repost parent id")?;
+        let enc = format!("{REPOST_DIR}/{commit_hash}/{ORIGINAL_FILE}");
+        let content = git
+            .cat_file(&timeline, &enc)
+            .with_context(|| format!("cannot read encapsulated original of post `{}`", post.id))?;
+        let author_dir = if owner_id == user_id(&pull_url(config, repo)) {
+            timeline.clone()
+        } else {
+            paths.follow(repo).join(owner_id)
+        };
+        Ok((content, author_dir, original_id.to_string()))
+    } else {
+        // The commit object lives in the repository the post was posted to:
+        // the local timeline for our own posts, or the followed submodule
+        // otherwise.
+        let repo_dir = if post.repo_url == pull_url(config, repo) {
+            timeline.clone()
+        } else {
+            paths.follow(repo).join(user_id(&post.repo_url))
+        };
+        Ok((
+            git.cat_commit(&repo_dir, &post.commit.hash)?,
+            repo_dir,
+            post.repo_url.clone(),
+        ))
+    }
 }
 
 /// The active repository's pull URL, or an empty string when missing.
