@@ -84,6 +84,14 @@ pub fn run(
     let hash = git.commit_tree(&timeline, EMPTY_TREE, parent.as_deref(), &subject)?;
     git.update_ref_branch(&timeline, branch, &hash)?;
 
+    // The sender has no private key for the recipient's message, so the
+    // plaintext is cached outside the repo (never committed) to let `tl list`
+    // show it back. A cache failure only degrades display, never the send.
+    let message_id = crate::git::message_id(&repo_cfg.pull_url, &hash);
+    if let Err(err) = crate::cache::save_message(paths, &message_id, text) {
+        eprintln!("warning: cannot cache the message plaintext: {err:#}");
+    }
+
     eprintln!(
         "encrypted message sent to `{display}` on branch `{}`",
         short_id(branch)

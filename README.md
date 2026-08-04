@@ -33,6 +33,8 @@ Specification:
 
 ```text
 $XDG_DATA_HOME/tl/
+├── cache/                 # data that must never be committed
+│   └── messages/          #   plaintext of sent direct messages
 ├── keyring/              # keys managed by tl
 │   ├── gpg/              #   public OpenPGP keys imported from followed timelines
 │   ├── pqp/              #   public post-quantum keys (keyring-path for `pqp`)
@@ -222,6 +224,12 @@ the recipient publishes no public key. Secret keys never live in a repository:
 import your private key into the `keyring/private/` folder by hand (see the
 storage layout above) to be able to read messages addressed to you.
 
+The ciphertext is all that is ever committed. To show you your own words
+later (you have no private key for the recipient's message), `tl` caches the
+plaintext in `cache/messages/` inside the tl data directory — outside any
+repository — so `tl list` always shows your sent messages as plaintext and
+never dumps the ciphertext.
+
 ### 🛡️ Sign and verify posts
 
 Sign any post with the keypair of the active repository (see 🔐 Manage your
@@ -361,7 +369,11 @@ a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
 recipient's branch of your own timeline, and the messages you received live on
 the branch named with your id inside the sender's timeline. Received messages
 are decrypted for display when your private key is available in
-`keyring/private/`; otherwise the base64 ciphertext is shown as-is.
+`keyring/private/`; sent messages show your own words read back from the
+`cache/messages/` plaintext cache. A message that can't be shown (an old sent
+message whose plaintext was never cached, or a received message you have no
+key for) is rendered as `(encrypted message)` — the ciphertext is never
+displayed.
 
 Every post is prefixed with a **sequential id** (1-based, oldest first over
 the whole timeline by default). Ids stay stable no matter the `--limit` or

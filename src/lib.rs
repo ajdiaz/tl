@@ -135,9 +135,13 @@
 //! (see `message`), and messages **received** from a followed user live on a
 //! branch named with your own SHA3 id inside that user's timeline. `tl list`
 //! shows both. Received messages are encrypted with the recipient's public key
-//! (published as a `PQPKEY`/`PGPKEY` file in their timeline); when your private
-//! key is available in the repository-owned keyring (see [`keyring`]) the
-//! message is decrypted for display, otherwise the ciphertext is shown.
+//! (published as a `PQPKEY`/`PGPKEY` file in their timeline) and are decrypted
+//! for display when your private key is available in the repository-owned
+//! keyring (see [`keyring`]). Sent messages are shown with the plaintext read
+//! back from the internal cache (see [`cache`]) — the sender holds no private
+//! key for their own messages, and the plaintext is never stored in a
+//! repository. A message whose plaintext is unavailable is shown as a
+//! placeholder; the ciphertext is never displayed.
 //!
 //! Every post is prefixed with a sequential id (1-based, oldest first, over
 //! the whole timeline including followed users). The ids are stable regardless
@@ -362,11 +366,14 @@
 //! * `<TEXT>` — the message content (required).
 //!
 //! The message is never stored in a commit subject of the main timeline
-//! (`HEAD`); it lives only on the recipient's branch, encrypted. A message
-//! cannot be sent to a user you do not follow, and sending fails if the
-//! recipient publishes no `PQPKEY`/`PGPKEY` in their timeline. Secret keys are
-//! never stored in any repository — the recipient imports their private key
-//! into the repository-owned keyring manually (see [`keyring`]).
+//! (`HEAD`); it lives only on the recipient's branch, encrypted. To let `tl
+//! list` show you your own words later (you have no private key for the
+//! recipient's message), the plaintext is cached outside the repository (see
+//! [`cache`]); the timeline itself never carries plaintext. A message cannot
+//! be sent to a user you do not follow, and sending fails if the recipient
+//! publishes no `PQPKEY`/`PGPKEY` in their timeline. Secret keys are never
+//! stored in any repository — the recipient imports their private key into the
+//! repository-owned keyring manually (see [`keyring`]).
 //!
 //! ### `reset`
 //!
@@ -434,6 +441,8 @@
 //!
 //! ```text
 //! $XDG_DATA_HOME/tl/
+//! ├── cache/                 # data that must never be committed
+//! │   └── messages/          #   plaintext of sent direct messages
 //! ├── keyring/              # keys managed by tl
 //! │   ├── gpg/              #   public OpenPGP keys imported from followed timelines
 //! │   ├── pqp/              #   public post-quantum keys (keyring-path for `pqp`)
@@ -481,6 +490,7 @@
 //!
 //! MIT — see `COPYING` in the repository root.
 
+pub mod cache;
 pub mod cipher;
 pub mod color;
 pub mod commands;

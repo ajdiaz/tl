@@ -2224,7 +2224,7 @@ fn list_decrypts_received_message_from_followed_timeline() {
 }
 
 #[test]
-fn list_shows_sent_message_ciphertext() {
+fn list_shows_sent_message_plaintext() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");
     let config = dir.path().join("config").join("tl.toml");
@@ -2271,9 +2271,11 @@ fn list_shows_sent_message_ciphertext() {
 
     ok(&data, &config, &["message", &bob_id, "secret hello"]);
 
-    // We sent it, so we cannot decrypt it: the list shows the ciphertext.
+    // We sent it, so we cannot decrypt it; the plaintext is read back from the
+    // internal cache. The ciphertext is never shown in the timeline list.
     let list = ok(&data, &config, &["list", "--fields", "message"]);
-    assert!(list.contains("Q0lQSEVSRUQ="), "list was:\n{list}");
+    assert!(list.contains("secret hello"), "list was:\n{list}");
+    assert!(!list.contains("Q0lQSEVSRUQ="), "list was:\n{list}");
 }
 
 #[test]

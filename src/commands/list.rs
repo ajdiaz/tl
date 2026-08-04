@@ -93,19 +93,30 @@ impl Post {
         crate::git::message_id(&self.repo_url, &self.commit.hash)
     }
 
-    /// The message text shown in the table: the decrypted plaintext for direct
-    /// messages addressed to us, the raw ciphertext payload otherwise, and the
-    /// ordinary display message for every other kind.
+    /// The message text shown in the table: the plaintext for direct messages
+    /// (cached when sent, decrypted when received), and the ordinary display
+    /// message for every other kind. A direct message whose plaintext is not
+    /// available is shown as [`MESSAGE_HIDDEN`] — the ciphertext is never
+    /// displayed.
     ///
     /// # Returns
     ///
     /// The text to display.
     pub fn display_message(&self) -> String {
-        self.plaintext
-            .clone()
-            .unwrap_or_else(|| self.commit.display_message().to_string())
+        if let Some(plain) = &self.plaintext {
+            return plain.clone();
+        }
+        if self.commit.kind() == crate::git::PostKind::Message {
+            return MESSAGE_HIDDEN.to_string();
+        }
+        self.commit.display_message().to_string()
     }
 }
+
+/// Placeholder shown in place of a direct-message ciphertext that cannot be
+/// displayed: a sent message whose plaintext was not cached, or a received
+/// message that could not be decrypted.
+pub const MESSAGE_HIDDEN: &str = "(encrypted message)";
 
 /// The Unicode characters used to render each message kind in the table, plus
 /// the character prefixed to the user column.
@@ -1104,17 +1115,20 @@ fn collect_posts(
 
     // Sent direct messages live on a per-recipient branch named with the
     // followed user's id in the local timeline. They were encrypted for the
-    // recipient, so they are never decrypted here.
+    // recipient, so they are never decrypted here; the sender's plaintext is
+    // read back from the internal cache (see [`crate::cache`]) instead.
     for id in repo_cfg.following.keys() {
         let timeline = paths.timeline(repo);
         for commit in message_branch_commits(git, &timeline, id, repo)? {
+            let message_id = crate::git::message_id(&repo_url, &commit.hash);
+            let plaintext = crate::cache::load_message(paths, &message_id);
             posts.push(Post {
                 id: 0,
                 source: repo.to_string(),
                 repo_url: repo_url.clone(),
                 depth: 0,
                 commit,
-                plaintext: None,
+                plaintext,
             });
         }
     }
@@ -2096,9 +2110,30 @@ mod tests {
             .iter()
             .find(|p| p.commit.kind() == crate::git::PostKind::Message)
             .expect("message post");
-        // Sent messages live in the local timeline and keep their ciphertext.
+        // Sent messages live in the local timeline. Without a cached
+        // plaintext the table shows the placeholder, never the ciphertext.
         assert_eq!(msg.source, "main");
-        assert_eq!(msg.display_message(), "Q0lQSEVSRUQ=");
+        assert_eq!(msg.display_message(), MESSAGE_HIDDEN);
+    }
+
+    #[test]
+    fn list_shows_cached_plaintext_for_sent_messages() {
+        let (paths, config, _dir) = setup(vec!["https://u1.git"]);
+        let id = crate::ids::user_id("https://u1.git");
+        let subject = format!("{}{id} Q0lQSEVSRUQ=", crate::git::MESSAGE_PREFIX);
+        let git = MockGit::with_branch(&id, vec![commit("02", &subject)]);
+
+        // The sender's words were cached by `tl message` (outside the repo).
+        // The mock `commit` helper prefixes hashes with `h-`.
+        let message_id = crate::git::message_id("p", "h-02");
+        crate::cache::save_message(&paths, &message_id, "hola u1").expect("cache");
+
+        let posts = run(&git, &paths, &config, "main", ListOptions::default()).expect("run");
+        let msg = posts
+            .iter()
+            .find(|p| p.commit.kind() == crate::git::PostKind::Message)
+            .expect("message post");
+        assert_eq!(msg.display_message(), "hola u1");
     }
 
     #[test]
@@ -2126,7 +2161,7 @@ mod tests {
     }
 
     #[test]
-    fn list_shows_ciphertext_without_private_key() {
+    fn list_hides_ciphertext_without_private_key() {
         let (paths, config, _dir) = setup(vec!["https://u1.git"]);
         let local_id = crate::ids::user_id("p");
         let payload = base64::engine::general_purpose::STANDARD.encode(b"CIPHERED");
@@ -2137,7 +2172,9 @@ mod tests {
             .iter()
             .find(|p| p.commit.kind() == crate::git::PostKind::Message)
             .expect("message post");
-        assert_eq!(msg.display_message(), payload);
+        // A received message that cannot be decrypted shows the placeholder,
+        // never the ciphertext.
+        assert_eq!(msg.display_message(), MESSAGE_HIDDEN);
     }
 
     #[test]
