@@ -35,6 +35,9 @@ use thiserror::Error;
 /// The prefix marking a commit subject as a reply.
 pub const REPLY_PREFIX: &str = "reply ";
 
+/// The prefix marking a commit subject as a follow.
+pub const FOLLOW_PREFIX: &str = "follow ";
+
 /// The prefix marking a commit subject as a repost.
 pub const REPOST_PREFIX: &str = "repost ";
 
@@ -82,7 +85,7 @@ impl PostKind {
     ///
     /// The inferred [`PostKind`].
     pub fn from_message(message: &str) -> Self {
-        if message.starts_with("follow ") {
+        if message.starts_with(FOLLOW_PREFIX) {
             PostKind::Follow
         } else if message.starts_with(REPLY_PREFIX) {
             PostKind::Reply
@@ -288,6 +291,26 @@ pub fn message_text(subject: &str) -> Option<&str> {
 /// The key id, or `None` when the subject is not a key commit.
 pub fn key_text(subject: &str) -> Option<&str> {
     let rest = subject.strip_prefix(KEY_PREFIX)?;
+    if rest.is_empty() {
+        return None;
+    }
+    Some(rest.trim())
+}
+
+/// Extract the URL of a follow, from its subject.
+///
+/// A follow subject has the form `follow <url>`; the prefix is used only to
+/// mark the kind, so this returns the followed repository URL.
+///
+/// # Arguments
+///
+/// * `subject` — the commit subject.
+///
+/// # Returns
+///
+/// The followed URL, or `None` when the subject is not a follow.
+pub fn follow_url(subject: &str) -> Option<&str> {
+    let rest = subject.strip_prefix(FOLLOW_PREFIX)?;
     if rest.is_empty() {
         return None;
     }
@@ -1491,6 +1514,15 @@ mod tests {
         };
         assert_eq!(commit.kind(), PostKind::Key);
         assert_eq!(commit.display_message(), "a1b2c3d4e5f6a7b8");
+    }
+
+    #[test]
+    fn follow_url_extracts_url() {
+        let url = "https://example.com/bob.git";
+        assert_eq!(follow_url(&format!("{FOLLOW_PREFIX}{url}")), Some(url));
+        assert_eq!(follow_url(&format!("{FOLLOW_PREFIX}{url} ")), Some(url));
+        assert_eq!(follow_url("follow "), None);
+        assert_eq!(follow_url("hello world"), None);
     }
 
     #[test]

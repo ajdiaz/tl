@@ -82,6 +82,11 @@ inside the timeline, and commit it.
 .SS follow
 Follow another user's timeline by adding it as a submodule under
 .BR FOLLOW/<sha3-of-url> .
+In
+.B "tl list"
+a follow is shown as the followed user's display alias (or short SHA3 user id)
+together with their repository URL, never the literal word
+.BR follow .
 .TP
 .I URL
 Pull URL of the timeline to follow.
@@ -106,7 +111,10 @@ List posts from the active repository's timeline and the users it follows,
 oldest first. Each message shows its type (\(lqpost\(rq, \(lqfollow\(rq,
 \(lqreply\(rq, \(lqrepost\(rq, \(lqmessage\(rq or \(lqkey\(rq), inferred from
 the commit subject, and is prefixed with a sequential id (1-based, oldest
-first) that can be used later to reference the post.
+first) that can be used later to reference the post. A follow is shown as the
+followed user's display alias (or short SHA3 user id) together with their
+repository URL, not the literal word
+.BR follow .
 .PP
 Direct messages sent to a followed user live on a branch named with that
 user's SHA3 id inside the active timeline, and messages received live on a

@@ -81,7 +81,9 @@
 //!
 //! Follows another user's timeline by adding their repository as a submodule
 //! under `FOLLOW/<sha3-of-url>` inside the active repository's timeline, and
-//! records the follow as a commit in the timeline.
+//! records the follow as a commit in the timeline. In `tl list` a follow is
+//! shown with the followed user's display alias (or SHA3 user id) and their
+//! repository URL, rather than the literal word `follow`.
 //!
 //! ```text
 //! tl follow https://git.example.com/u/bob.git --alias bob

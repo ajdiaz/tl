@@ -81,6 +81,10 @@ pub struct Post {
     /// plaintext. `None` for every other post, and for messages that could not
     /// be decrypted (no private key available, or a payload not meant for us).
     pub plaintext: Option<String>,
+    /// For follow posts, the followed user's display alias (or short user id),
+    /// used instead of the literal `follow` word when rendering the message.
+    /// `None` for every other kind.
+    pub follow_label: Option<String>,
     /// For signed messages, whether the signature verifies: `Some(true)` for a
     /// valid signature, `Some(false)` for an invalid or unverifiable one, and
     /// `None` for unsigned messages (or when verification was not run).
@@ -98,10 +102,10 @@ impl Post {
     }
 
     /// The message text shown in the table: the plaintext for direct messages
-    /// (cached when sent, decrypted when received), and the ordinary display
-    /// message for every other kind. A direct message whose plaintext is not
-    /// available is shown as [`MESSAGE_HIDDEN`] — the ciphertext is never
-    /// displayed.
+    /// (cached when sent, decrypted when received), the followed user's alias
+    /// (or short user id) and URL for follows, the ordinary display message for
+    /// every other kind. A direct message whose plaintext is not available is
+    /// shown as [`MESSAGE_HIDDEN`] — the ciphertext is never displayed.
     ///
     /// # Returns
     ///
@@ -109,6 +113,11 @@ impl Post {
     pub fn display_message(&self) -> String {
         if let Some(plain) = &self.plaintext {
             return plain.clone();
+        }
+        if let Some(label) = &self.follow_label {
+            if let Some(url) = crate::git::follow_url(&self.commit.message) {
+                return format!("{label} ({url})");
+            }
         }
         if self.commit.kind() == crate::git::PostKind::Message {
             return MESSAGE_HIDDEN.to_string();
@@ -158,6 +167,27 @@ pub fn signature_valid(
         Ok(crate::commands::verify::VerifyStatus::Unverified { .. }) => Some(false),
         Err(_) => Some(false),
     }
+}
+
+/// The display label of a follow post: the followed user's display alias or,
+/// failing that, their short user id. `None` for non-follow commits.
+///
+/// # Arguments
+///
+/// * `repo_cfg` — the active repository's configuration (for the alias map).
+/// * `commit` — the commit to inspect.
+///
+/// # Returns
+///
+/// The label, or `None` when the commit is not a follow.
+fn follow_label(repo_cfg: &crate::config::Repo, commit: &Commit) -> Option<String> {
+    if commit.kind() != crate::git::PostKind::Follow {
+        return None;
+    }
+    crate::git::follow_url(&commit.message).map(|url| {
+        let id = crate::ids::user_id(url);
+        repo_cfg.display_name(&id)
+    })
 }
 
 /// The Unicode characters used to render each message kind in the table, plus
@@ -1163,6 +1193,7 @@ fn collect_posts(
         if no_follow && commit.kind() == crate::git::PostKind::Follow {
             continue;
         }
+        let follow_label = follow_label(repo_cfg, &commit);
         posts.push(Post {
             id: 0,
             source: repo.to_string(),
@@ -1170,6 +1201,7 @@ fn collect_posts(
             depth: 0,
             commit,
             plaintext: None,
+            follow_label,
             signature_valid: None,
         });
     }
@@ -1190,6 +1222,7 @@ fn collect_posts(
                 depth: 0,
                 commit,
                 plaintext,
+                follow_label: None,
                 signature_valid: None,
             });
         }
@@ -1208,6 +1241,7 @@ fn collect_posts(
                 .followed_url(&id)
                 .with_context(|| format!("followed user `{id}` has no URL in the config"))?;
             for commit in git.log(&dir)? {
+                let follow_label = follow_label(repo_cfg, &commit);
                 posts.push(Post {
                     id: 0,
                     source: source.clone(),
@@ -1215,6 +1249,7 @@ fn collect_posts(
                     depth: 0,
                     commit,
                     plaintext: None,
+                    follow_label,
                     signature_valid: None,
                 });
             }
@@ -1231,6 +1266,7 @@ fn collect_posts(
                     depth: 0,
                     commit,
                     plaintext,
+                    follow_label: None,
                     signature_valid: None,
                 });
             }
@@ -1440,6 +1476,51 @@ mod tests {
     }
 
     #[test]
+    fn follow_display_uses_alias_and_url() {
+        let url = "https://example.com/bob.git";
+        let id = crate::ids::user_id(url);
+        let mut repo_cfg = crate::config::Repo::default();
+        repo_cfg.add_following(&id, url);
+        repo_cfg.set_alias(&id, "bob");
+        let commit = Commit {
+            hash: "h".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: format!("follow {url}"),
+            signed: false,
+        };
+        assert_eq!(follow_label(&repo_cfg, &commit).as_deref(), Some("bob"));
+
+        let mut p = post("01", "p", url, &format!("follow {url}"));
+        p.follow_label = follow_label(&repo_cfg, &p.commit);
+        assert_eq!(p.display_message(), format!("bob ({url})"));
+    }
+
+    #[test]
+    fn follow_display_uses_short_id_without_alias() {
+        let url = "https://example.com/carol.git";
+        let id = crate::ids::user_id(url);
+        let mut repo_cfg = crate::config::Repo::default();
+        repo_cfg.add_following(&id, url);
+        let commit = Commit {
+            hash: "h".into(),
+            author: "a".into(),
+            date: "2026-01-01T10:00:00+00:00".into(),
+            message: format!("follow {url}"),
+            signed: false,
+        };
+        let short = crate::ids::short_id(&id);
+        assert_eq!(
+            follow_label(&repo_cfg, &commit).as_deref(),
+            Some(short.as_str())
+        );
+
+        let mut p = post("01", "p", url, &format!("follow {url}"));
+        p.follow_label = follow_label(&repo_cfg, &p.commit);
+        assert_eq!(p.display_message(), format!("{short} ({url})"));
+    }
+
+    #[test]
     fn find_by_id_returns_none_for_missing() {
         let (paths, config, _dir) = setup(vec![]);
         let git = MockGit::with_commits(vec![commit("01", "a")]);
@@ -1462,6 +1543,7 @@ mod tests {
                 signed: false,
             },
             plaintext: None,
+            follow_label: None,
             signature_valid: None,
         }
     }

@@ -243,8 +243,9 @@ fn full_lifecycle_create_follow_list() {
     assert!(list.contains("bob"), "list was:\n{list}");
 
     // Each message carries a type, shown by default as a Unicode character:
-    // follows are ✚, posts are 💬.
-    assert!(list.contains("✚  follow"), "list was:\n{list}");
+    // follows are ✚, posts are 💬. A follow shows the followed user's alias
+    // and URL, not the literal word.
+    assert!(list.contains("✚  bob ("), "list was:\n{list}");
     assert!(list.contains("💬  hello world"), "list was:\n{list}");
 
     // Each post is prefixed with a sequential id usable to reference it later.
@@ -2969,4 +2970,42 @@ fn list_flags_invalid_signatures() {
         ],
     );
     assert!(out.contains("X💬"), "list was:\n{out}");
+}
+
+#[test]
+fn follow_post_shows_alias_and_url_not_the_word_follow() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    let remote = make_remote_remote(dir.path(), "bob", "bob's first post");
+    ok(
+        &data,
+        &config,
+        &["follow", &remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // The follow commit shows the alias and the URL, never the literal word.
+    let out = ok(&data, &config, &["list", "--fields", "message"]);
+    assert!(
+        out.contains(&format!("bob ({})", remote.display())),
+        "list was:\n{out}"
+    );
+    assert!(!out.contains("follow "), "list was:\n{out}");
+
+    // Without an alias the short user id is shown instead.
+    let remote2 = make_remote_remote(dir.path(), "carol", "carol's first post");
+    ok(&data, &config, &["follow", &remote2.to_string_lossy()]);
+    let out = ok(&data, &config, &["list", "--fields", "message"]);
+    let carol_id = tl::ids::user_id(&remote2.to_string_lossy());
+    let short = tl::ids::short_id(&carol_id);
+    assert!(
+        out.contains(&format!("{short} ({})", remote2.display())),
+        "list was:\n{out}"
+    );
+    assert!(!out.contains("follow "), "list was:\n{out}");
 }

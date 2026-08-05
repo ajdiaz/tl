@@ -89,6 +89,8 @@ now following `bob` (https://example.com/bob/timeline.git)
 
 A git submodule is added at `FOLLOW/<sha3-of-url>` and the follow is recorded
 as a commit in your timeline, so you can pull updates with a single command.
+In `tl list` the follow is shown as the followed user's alias (or short SHA3
+id) together with their URL — not the literal word `follow`.
 
 ```console
 $ tl follow https://example.com/carol.git --repo work   # follow in another repo
@@ -408,7 +410,7 @@ messages.
 
 ```console
 $ tl list
-1.  2026-08-01 15:10:00  alice  ✚  follow https://example.com/bob/timeline.git
+1.  2026-08-01 15:10:00  alice  ✚  bob (https://example.com/bob/timeline.git)
 2.  2026-08-01 15:10:00  alice  💬  first post!
 3.  2026-08-01 15:25:30  alice  💬  hello world 🌍
 4.  2026-08-01 15:20:00  bob    ⤷    nice one
@@ -418,10 +420,13 @@ $ tl list
 Every column is padded to the width of its widest value, so the fields line up
 vertically. The kind is shown as a single Unicode character: `💬` for posts,
 `✚` for follows, `⤷` for replies, `🔁` for reposts, `✉` for direct messages
-and `🔑` for published keys. Override them with `--kind-post-char`,
-`--kind-follow-char`, `--kind-reply-char`, `--kind-repost-char`,
-`--kind-message-char` and `--kind-key-char` (or the matching `[list]` config
-values), or show the kind name with `--fields id,date,user,kind,message`.
+and `🔑` for published keys. A follow shows the followed user's **alias** (or,
+without one, their short SHA3 id) together with their repository URL — never
+the literal word `follow`. Override the kind characters with
+`--kind-post-char`, `--kind-follow-char`, `--kind-reply-char`,
+`--kind-repost-char`, `--kind-message-char` and `--kind-key-char` (or the
+matching `[list]` config values), or show the kind name with
+`--fields id,date,user,kind,message`.
 
 **Signed posts are flagged** and distinguish a **valid** signature from an
 invalid or unverifiable one: a verified signature shows `✹` (configurable
@@ -526,7 +531,7 @@ Pick the columns you want in the table:
 
 ```console
 $ tl list --fields id,kind,message
-1.  follow  follow https://example.com/bob/timeline.git
+1.  follow  bob (https://example.com/bob/timeline.git)
 2.  post    first post!
 3.  post    hello world 🌍
 4.  reply     nice one
