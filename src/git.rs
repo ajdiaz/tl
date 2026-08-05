@@ -409,6 +409,22 @@ pub fn extract_commit_signature(content: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     Some((payload.into_bytes(), sig.into_bytes()))
 }
 
+/// A single entry of a tree being built with [`Git::mktree`].
+///
+/// The path is a single level (no slashes); a subtree is referenced with
+/// kind `tree` and mode `040000`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeEntry {
+    /// File mode, e.g. `100644` for a regular file or `040000` for a subtree.
+    pub mode: &'static str,
+    /// Object type: `blob` or `tree`.
+    pub kind: &'static str,
+    /// Object hash.
+    pub hash: String,
+    /// Path (single level, no slashes).
+    pub path: String,
+}
+
 /// A single post in a timeline, i.e. one commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
@@ -523,6 +539,19 @@ pub trait Git {
 
     /// Write a commit object from raw content and return its hash.
     fn write_commit(&self, dir: &Path, content: &[u8]) -> Result<String, GitError>;
+
+    /// Write a blob object from raw content and return its hash.
+    ///
+    /// Used to store encrypted message attachments in the object database
+    /// without touching the working tree or index.
+    fn hash_blob(&self, dir: &Path, content: &[u8]) -> Result<String, GitError>;
+
+    /// Build a tree object from entries and return its hash.
+    ///
+    /// Each entry names a single path (no slashes); nested folders are built
+    /// by first creating the subtree with [`Git::mktree`] and then referencing
+    /// it with a [`TreeEntry`] of kind `tree`.
+    fn mktree(&self, dir: &Path, entries: &[TreeEntry]) -> Result<String, GitError>;
 
     /// Point `HEAD` at the given commit hash.
     fn update_ref(&self, dir: &Path, hash: &str) -> Result<(), GitError>;
@@ -794,6 +823,23 @@ impl Git for SystemGit {
             &["hash-object", "-t", "commit", "-w", "--stdin"],
             content,
         )?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    fn hash_blob(&self, dir: &Path, content: &[u8]) -> Result<String, GitError> {
+        let out = self.run_stdin(dir, &["hash-object", "-w", "--stdin"], content)?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    fn mktree(&self, dir: &Path, entries: &[TreeEntry]) -> Result<String, GitError> {
+        let mut input = String::new();
+        for entry in entries {
+            input.push_str(&format!(
+                "{} {} {}\t{}\n",
+                entry.mode, entry.kind, entry.hash, entry.path
+            ));
+        }
+        let out = self.run_stdin(dir, &["mktree"], input.as_bytes())?;
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
 
@@ -1190,6 +1236,24 @@ impl Git for MockGit {
             String::from_utf8_lossy(content)
         ));
         Ok("signed123".into())
+    }
+
+    fn hash_blob(&self, dir: &Path, content: &[u8]) -> Result<String, GitError> {
+        self.calls.lock().unwrap().push(format!(
+            "hash_blob:{}:{}",
+            dir.display(),
+            String::from_utf8_lossy(content)
+        ));
+        Ok("blob123".into())
+    }
+
+    fn mktree(&self, dir: &Path, entries: &[TreeEntry]) -> Result<String, GitError> {
+        let paths: Vec<&str> = entries.iter().map(|e| e.path.as_str()).collect();
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("mktree:{}:{}", dir.display(), paths.join(",")));
+        Ok("treeabc".into())
     }
 
     fn update_ref(&self, dir: &Path, hash: &str) -> Result<(), GitError> {

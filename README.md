@@ -230,6 +230,18 @@ the recipient publishes no public key. Secret keys never live in a repository:
 import your private key into the `keyring/private/` folder by hand (see the
 storage layout above) to be able to read messages addressed to you.
 
+Attach files with `--attach` (repeatable) — each one is encrypted with the
+recipient's public key, just like the message text, and stored in the message
+commit's tree under `ATTACH/<name>`:
+
+```console
+$ tl message bob "the docs" --attach proposal.pdf --attach notes.txt
+encrypted message sent to `bob` on branch `3f9a2c07`
+```
+
+No plaintext file is ever committed: the branch only ever holds encrypted
+blobs.
+
 The ciphertext is all that is ever committed. To show you your own words
 later (you have no private key for the recipient's message), `tl` caches the
 plaintext in `cache/messages/` inside the tl data directory — outside any

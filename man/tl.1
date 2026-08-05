@@ -414,6 +414,13 @@ The recipient: a followed user's alias, SHA3 id, or pull URL.
 .TP
 .I TEXT
 The message content. Required.
+.TP
+.BI "\-\-attach " FILE
+File to attach to the message; may be repeated. Every attachment is encrypted
+with the recipient's public key, like the message text, and stored in the
+message commit's tree under
+.BR ATTACH/<name> ,
+so no plaintext file is ever committed.
 .PP
 Sending fails when the recipient is not followed or publishes no public key.
 Secret keys are never stored in any repository; the recipient imports their

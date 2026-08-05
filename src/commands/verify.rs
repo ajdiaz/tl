@@ -434,6 +434,16 @@ mod tests {
         fn write_commit(&self, _d: &Path, _c: &[u8]) -> Result<String, crate::git::GitError> {
             Ok("signed".into())
         }
+        fn hash_blob(&self, _d: &Path, _c: &[u8]) -> Result<String, crate::git::GitError> {
+            Ok("blob".into())
+        }
+        fn mktree(
+            &self,
+            _d: &Path,
+            _e: &[crate::git::TreeEntry],
+        ) -> Result<String, crate::git::GitError> {
+            Ok("tree".into())
+        }
         fn update_ref(&self, _d: &Path, _h: &str) -> Result<(), crate::git::GitError> {
             Ok(())
         }

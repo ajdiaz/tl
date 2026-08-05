@@ -335,6 +335,10 @@ struct MessageArgs {
     recipient: String,
     /// The message text to encrypt and send.
     message: String,
+    /// File to attach to the message; may be repeated. Each file is encrypted
+    /// with the recipient's public key and stored in the message commit's tree.
+    #[arg(long = "attach")]
+    attach: Vec<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -624,7 +628,15 @@ fn run() -> Result<ExitCode> {
         }
         Command::Message(args) => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
-            commands::message::run(&git, &paths, &config, &repo, &args.recipient, &args.message)?;
+            commands::message::run(
+                &git,
+                &paths,
+                &config,
+                &repo,
+                &args.recipient,
+                &args.message,
+                &args.attach,
+            )?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Reset => {

@@ -6,12 +6,18 @@
 //! the recipient's sha3 user id inside the local timeline. The branch and the
 //! subject always use the sha3 user id, never the display alias.
 //!
+//! Files given with `--attach` are encrypted with the same recipient key and
+//! stored as blobs in the message commit's tree (under `ATTACH/<name>`), so a
+//! message can carry documents and images without ever committing plaintext.
+//!
 //! Encryption follows the recipient's key format: a `PQPKEY` selects the `pqp`
 //! backend and a `PGPKEY` the `gpg` backend. When neither file is published the
 //! command errors out — a message cannot be encrypted without a key. The
 //! ciphertext is stored in the commit subject; the user's private key is never
 //! stored in a timeline and is only used for *decrypting* received messages via
 //! the tl-owned private keyring (see [`crate::cipher`]).
+
+use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use base64::Engine;
@@ -40,6 +46,9 @@ const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// * `repo` — the name of the repository to send from.
 /// * `user` — the recipient: an alias, a sha3 user id, or a pull URL.
 /// * `text` — the plaintext message payload.
+/// * `attachments` — files to attach; each one is encrypted with the
+///   recipient's public key and stored in the message commit's tree (under
+///   `ATTACH/<name>`), so no plaintext file is ever committed.
 ///
 /// # Returns
 ///
@@ -51,6 +60,7 @@ pub fn run(
     repo: &str,
     user: &str,
     text: &str,
+    attachments: &[PathBuf],
 ) -> Result<()> {
     let timeline = paths.timeline(repo);
     if !timeline.exists() {
@@ -79,9 +89,44 @@ pub fn run(
     let payload = base64::engine::general_purpose::STANDARD.encode(&ciphertext);
     let subject = format!("{MESSAGE_PREFIX}{recipient} {payload}");
 
+    // Encrypt every attachment with the recipient's key and assemble the
+    // message tree from the resulting blobs, so no plaintext file is ever
+    // committed. Without attachments the tree stays empty.
+    let tree = if attachments.is_empty() {
+        EMPTY_TREE.to_string()
+    } else {
+        let mut blobs: Vec<crate::git::TreeEntry> = Vec::new();
+        for src in attachments {
+            let data = std::fs::read(src)
+                .with_context(|| format!("cannot read attachment `{}`", src.display()))?;
+            let encrypted = cipher.encrypt(&data, &key_file)?;
+            let blob = git.hash_blob(&timeline, &encrypted)?;
+            let name = src
+                .file_name()
+                .context("attachment has no file name")?
+                .to_string_lossy()
+                .into_owned();
+            blobs.push(crate::git::TreeEntry {
+                mode: "100644",
+                kind: "blob",
+                hash: blob,
+                path: name,
+            });
+        }
+        // The attachments live under ATTACH/, mirroring `tl post`.
+        let attach_tree = git.mktree(&timeline, &blobs)?;
+        let root = [crate::git::TreeEntry {
+            mode: "040000",
+            kind: "tree",
+            hash: attach_tree,
+            path: "ATTACH".into(),
+        }];
+        git.mktree(&timeline, &root)?
+    };
+
     let branch = &recipient;
     let parent = git.rev_parse(&timeline, &format!("refs/heads/{branch}"))?;
-    let hash = git.commit_tree(&timeline, EMPTY_TREE, parent.as_deref(), &subject)?;
+    let hash = git.commit_tree(&timeline, &tree, parent.as_deref(), &subject)?;
     git.update_ref_branch(&timeline, branch, &hash)?;
 
     // The sender has no private key for the recipient's message, so the
@@ -255,7 +300,7 @@ mod tests {
             .expect("write PQPKEY");
 
         let git = MockGit::new();
-        run(&git, &paths, &config, "main", &id, "secret hello").expect("run");
+        run(&git, &paths, &config, "main", &id, "secret hello", &[]).expect("run");
 
         let payload = base64::engine::general_purpose::STANDARD.encode(b"CIPHERED");
         let subject = format!("{MESSAGE_PREFIX}{id} {payload}");
@@ -287,7 +332,7 @@ mod tests {
             .expect("write PGPKEY");
 
         let git = MockGit::new();
-        run(&git, &paths, &config, "main", &id, "hi").expect("run");
+        run(&git, &paths, &config, "main", &id, "hi", &[]).expect("run");
 
         let calls = git.calls();
         let subject = format!(
@@ -311,7 +356,7 @@ mod tests {
         std::fs::write(paths.follow("main").join(&id).join("PGPKEY"), b"pg").expect("write PGPKEY");
 
         let git = MockGit::new();
-        run(&git, &paths, &config, "main", &id, "hi").expect("run");
+        run(&git, &paths, &config, "main", &id, "hi", &[]).expect("run");
         let calls = git.calls();
         assert!(
             calls.iter().any(|c| c.contains(MESSAGE_PREFIX)),
@@ -328,7 +373,7 @@ mod tests {
         config
             .add_repo("main", "https://example.com/me.git", "u")
             .expect("add");
-        let err = run(&git, &paths, &config, "main", "stranger", "hi").unwrap_err();
+        let err = run(&git, &paths, &config, "main", "stranger", "hi", &[]).unwrap_err();
         assert!(
             err.to_string().contains("not a followed user"),
             "err:\n{err}"
@@ -340,7 +385,7 @@ mod tests {
         let dir = tempdir().expect("tempdir");
         let (paths, config, id) = setup(&dir, "https://example.com/eve.git");
         let git = MockGit::new();
-        let err = run(&git, &paths, &config, "main", &id, "hi").unwrap_err();
+        let err = run(&git, &paths, &config, "main", &id, "hi", &[]).unwrap_err();
         assert!(err.to_string().contains("no public key"), "err:\n{err}");
     }
 
@@ -357,7 +402,7 @@ mod tests {
         config
             .add_repo("main", "https://example.com/me.git", "u")
             .expect("add");
-        let err = run(&git, &paths, &config, "main", "x", "hi").unwrap_err();
+        let err = run(&git, &paths, &config, "main", "x", "hi", &[]).unwrap_err();
         assert!(err.to_string().contains("run `tl create`"));
     }
 
@@ -402,7 +447,7 @@ mod tests {
             .expect("write PQPKEY");
 
         let git = MockGit::new();
-        run(&git, &paths, &config, "main", "bob", "hi bob").expect("run");
+        run(&git, &paths, &config, "main", "bob", "hi bob", &[]).expect("run");
 
         let payload = base64::engine::general_purpose::STANDARD.encode(b"CIPHERED");
         let subject = format!("{MESSAGE_PREFIX}{id} {payload}");
@@ -419,6 +464,65 @@ mod tests {
         );
         assert!(
             calls.iter().any(|c| c.contains(&subject)),
+            "calls:\n{calls:?}"
+        );
+    }
+
+    #[test]
+    fn sends_message_with_encrypted_attachment() {
+        let dir = tempdir().expect("tempdir");
+        let (paths, mut config, id) = setup(&dir, "https://example.com/bob.git");
+        let tool = fake_tool(dir.path(), &dir.path().join("calls.log"));
+        config.sign.program = Some(tool.to_string_lossy().into_owned());
+        std::fs::write(paths.follow("main").join(&id).join("PQPKEY"), b"pubkey")
+            .expect("write PQPKEY");
+
+        let attachment = dir.path().join("notes.txt");
+        std::fs::write(&attachment, b"secret file").expect("write attachment");
+
+        let git = MockGit::new();
+        run(
+            &git,
+            &paths,
+            &config,
+            "main",
+            &id,
+            "secret hello",
+            &[attachment],
+        )
+        .expect("run");
+
+        let calls = git.calls();
+        let timeline = paths.timeline("main");
+        let payload = base64::engine::general_purpose::STANDARD.encode(b"CIPHERED");
+        let subject = format!("{MESSAGE_PREFIX}{id} {payload}");
+
+        // The attachment is encrypted (CIPHERED) and added to a tree built via
+        // mktree under ATTACH/; the commit uses that tree, never the empty one.
+        assert!(
+            calls.contains(&format!("hash_blob:{}:CIPHERED", timeline.display())),
+            "calls:\n{calls:?}"
+        );
+        assert!(
+            calls.contains(&format!("mktree:{}:notes.txt", timeline.display())),
+            "calls:\n{calls:?}"
+        );
+        assert!(
+            calls.contains(&format!("mktree:{}:ATTACH", timeline.display())),
+            "calls:\n{calls:?}"
+        );
+        assert!(
+            calls.contains(&format!(
+                "commit_tree:{}:treeabc:-:{subject}",
+                timeline.display()
+            )),
+            "calls:\n{calls:?}"
+        );
+        assert!(
+            calls.contains(&format!(
+                "update_ref_branch:{}:{id}:unsigned123",
+                timeline.display()
+            )),
             "calls:\n{calls:?}"
         );
     }

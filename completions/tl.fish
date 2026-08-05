@@ -32,6 +32,7 @@ complete -c tl -n '__fish_seen_subcommand_from repost' -l sign -d 'Sign the repo
 complete -c tl -n '__fish_seen_subcommand_from repost' -l signer -r -d 'Key ID to sign with'
 complete -c tl -n '__fish_seen_subcommand_from repost' -l sign-tool -r -a 'pqp gpg' -d 'Signing tool'
 
+complete -c tl -n '__fish_seen_subcommand_from message' -l attach -r -d 'File to attach to the message'
 complete -c tl -n '__fish_seen_subcommand_from message' -l help -d 'Print help information'
 
 complete -c tl -n '__fish_seen_subcommand_from verify' -l help -d 'Print help information'

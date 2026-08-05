@@ -376,6 +376,10 @@
 //!
 //! * `<USER>` — the recipient: a followed user's alias, SHA3 id, or pull URL.
 //! * `<TEXT>` — the message content (required).
+//! * `--attach <FILE>` — a file to attach to the message; may be repeated.
+//!   Every attachment is encrypted with the recipient's public key (exactly
+//!   like the message text) and stored in the message commit's tree under
+//!   `ATTACH/<name>`, so no plaintext file is ever committed.
 //!
 //! The message is never stored in a commit subject of the main timeline
 //! (`HEAD`); it lives only on the recipient's branch, encrypted. To let `tl

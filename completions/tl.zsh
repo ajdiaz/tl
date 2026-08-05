@@ -128,6 +128,7 @@ _tl() {
                     ;;
                 message)
                     _arguments \
+                        '--attach[File to attach to the message]:file:_files' \
                         '--help[Print help information]' \
                         '1:user:' \
                         '2:text:'

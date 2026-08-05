@@ -2060,6 +2060,106 @@ fn message_sends_encrypted_commit_on_recipient_branch() {
 }
 
 #[test]
+fn message_with_attachments_encrypts_them_into_the_tree() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let bob_remote = make_remote_remote(dir.path(), "bob-remote", "hello from bob");
+    std::fs::write(bob_remote.join("PQPKEY"), b"pubkey").expect("write key");
+    git(&bob_remote, &["add", "PQPKEY"]);
+    git(&bob_remote, &["commit", "-m", "publish key"]);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(
+        &data,
+        &config,
+        &["follow", &bob_remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    let timeline = default_timeline(&data);
+    let bob_id = std::fs::read_dir(timeline.join("FOLLOW"))
+        .expect("read FOLLOW")
+        .next()
+        .expect("one follow")
+        .expect("entry")
+        .file_name()
+        .into_string()
+        .expect("utf8");
+
+    let fake_bin = fake_pqp_message(dir.path());
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[repos.default.following]\n{bob_id} = \"{bob}\"\n\n[repos.default.aliases]\n{bob_id} = \"bob\"\n\n[sign]\nprogram = \"{fake}\"\n",
+            bob = bob_remote.to_string_lossy(),
+            fake = fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    // Two attachments, one of which is a plaintext document.
+    let secret = dir.path().join("notes.txt");
+    std::fs::write(&secret, b"secret file contents").expect("write notes");
+    let photo = dir.path().join("photo.bin");
+    std::fs::write(&photo, b"raw photo bytes").expect("write photo");
+
+    let out = ok(
+        &data,
+        &config,
+        &[
+            "message",
+            &bob_id,
+            "secret hello",
+            "--attach",
+            secret.to_str().unwrap(),
+            "--attach",
+            photo.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.contains("encrypted message sent"),
+        "message was:\n{out}"
+    );
+
+    // The branch commit's tree holds the attachments under ATTACH/, encrypted
+    // (the fake pqp writes CIPHERED) — never the plaintext.
+    let branch = format!("refs/heads/{bob_id}");
+    let tree = git(&timeline, &["rev-parse", &format!("{branch}^{{tree}}")])
+        .trim()
+        .to_string();
+    let root = git(&timeline, &["ls-tree", &tree]);
+    assert!(root.contains("ATTACH"), "root tree:\n{root}");
+
+    // Descend into the ATTACH subtree for the encrypted files.
+    let attach_tree = git(&timeline, &["ls-tree", &tree])
+        .lines()
+        .find(|l| l.ends_with("\tATTACH"))
+        .and_then(|l| l.split_whitespace().nth(2))
+        .expect("ATTACH subtree")
+        .to_string();
+    let entries = git(&timeline, &["ls-tree", &attach_tree]);
+    assert!(entries.contains("notes.txt"), "tree:\n{entries}");
+    assert!(entries.contains("photo.bin"), "tree:\n{entries}");
+
+    let blob = git(
+        &timeline,
+        &["cat-file", "blob", &format!("{attach_tree}:notes.txt")],
+    );
+    assert_eq!(blob.trim(), "CIPHERED");
+    assert!(
+        !blob.contains("secret file"),
+        "blob leaked plaintext:\n{blob}"
+    );
+}
+
+#[test]
 fn message_requires_recipient_public_key() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

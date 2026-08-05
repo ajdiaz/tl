@@ -259,6 +259,20 @@ mod tests {
             ) -> Result<String, crate::git::GitError> {
                 Ok("s".into())
             }
+            fn hash_blob(
+                &self,
+                _p: &std::path::Path,
+                _c: &[u8],
+            ) -> Result<String, crate::git::GitError> {
+                Ok("blob".into())
+            }
+            fn mktree(
+                &self,
+                _p: &std::path::Path,
+                _e: &[crate::git::TreeEntry],
+            ) -> Result<String, crate::git::GitError> {
+                Ok("tree".into())
+            }
             fn update_ref(
                 &self,
                 _p: &std::path::Path,

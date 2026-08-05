@@ -63,7 +63,7 @@ _tl() {
         message)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--attach --help" -- "${cur}") )
                     return 0
                     ;;
             esac
