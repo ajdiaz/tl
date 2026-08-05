@@ -96,17 +96,20 @@ impl Signer for PqpSigner {
         let output = dir.path().join("signature");
         write_file(&input, payload)?;
 
-        let status = Command::new(&self.program)
-            .arg("--keyring-path")
-            .arg(&self.keyring)
-            .args(["sign", "-u", &self.key, "-o"])
-            .arg(&output)
-            .args(["--no-passphrase", "--allow-expired"])
-            .arg(&input)
-            .status()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
-        if !status.success() {
-            bail!("`{} sign` failed", self.program);
+        let program = &self.program;
+        let status = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--keyring-path")
+                .arg(&self.keyring)
+                .args(["sign", "-u", &self.key, "-o"])
+                .arg(&output)
+                .args(["--no-passphrase", "--allow-expired"])
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
+        if !status.status.success() {
+            bail!("`{program} sign` failed");
         }
         std::fs::read(&output).context("cannot read pqp signature")
     }
@@ -118,14 +121,17 @@ impl Signer for PqpSigner {
         write_file(&sig_file, signature)?;
         write_file(&input, payload)?;
 
-        let output = Command::new(&self.program)
-            .arg("--keyring-path")
-            .arg(&self.keyring)
-            .arg("verify")
-            .arg(&sig_file)
-            .arg(&input)
-            .output()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
+        let program = &self.program;
+        let output = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--keyring-path")
+                .arg(&self.keyring)
+                .arg("verify")
+                .arg(&sig_file)
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             bail!("`{} verify` failed: {}", self.program, stderr.trim());
@@ -190,29 +196,32 @@ impl Signer for GpgSigner {
         let output = dir.path().join("signature");
         write_file(&input, payload)?;
 
-        let status = Command::new(&self.program)
-            .arg("--homedir")
-            .arg(&self.homedir)
-            .args([
-                "--batch",
-                "--yes",
-                "--no-tty",
-                "--pinentry-mode",
-                "loopback",
-                "--passphrase",
-                "",
-                "--armor",
-                "--detach-sign",
-                "--local-user",
-                &self.key,
-                "--output",
-            ])
-            .arg(&output)
-            .arg(&input)
-            .status()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
-        if !status.success() {
-            bail!("`{} --detach-sign` failed", self.program);
+        let program = &self.program;
+        let status = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--homedir")
+                .arg(&self.homedir)
+                .args([
+                    "--batch",
+                    "--yes",
+                    "--no-tty",
+                    "--pinentry-mode",
+                    "loopback",
+                    "--passphrase",
+                    "",
+                    "--armor",
+                    "--detach-sign",
+                    "--local-user",
+                    &self.key,
+                    "--output",
+                ])
+                .arg(&output)
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
+        if !status.status.success() {
+            bail!("`{program} --detach-sign` failed");
         }
         std::fs::read(&output).context("cannot read gpg signature")
     }
@@ -224,17 +233,20 @@ impl Signer for GpgSigner {
         write_file(&sig_file, signature)?;
         write_file(&input, payload)?;
 
-        let output = Command::new(&self.program)
-            .arg("--homedir")
-            .arg(&self.homedir)
-            .args(["--batch", "--no-tty", "--verify"])
-            .arg(&sig_file)
-            .arg(&input)
-            .output()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
+        let program = &self.program;
+        let output = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--homedir")
+                .arg(&self.homedir)
+                .args(["--batch", "--no-tty", "--verify"])
+                .arg(&sig_file)
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("`{} --verify` failed: {}", self.program, stderr.trim());
+            bail!("`{program} --verify` failed: {}", stderr.trim());
         }
         Ok(())
     }

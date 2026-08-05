@@ -423,12 +423,16 @@ and `🔑` for published keys. Override them with `--kind-post-char`,
 `--kind-message-char` and `--kind-key-char` (or the matching `[list]` config
 values), or show the kind name with `--fields id,date,user,kind,message`.
 
-**Signed posts are flagged**: the kind column shows `✹` (configurable
+**Signed posts are flagged** and distinguish a **valid** signature from an
+invalid or unverifiable one: a verified signature shows `✹` (configurable
 with `--kind-signed-char`, color with `--color-signed-char`) followed by the
-kind character, e.g. `✹💬` for a signed post — so you never lose the kind.
-The kind name becomes `post+signed`, `follow+signed`, `reply+signed`,
-`repost+signed`, `message+signed` or `key+signed`. Run `tl verify <ID>` to
-check a signature.
+kind character, e.g. `✹💬`, and the kind name becomes `post+signed`,
+`follow+signed`, `reply+signed`, `repost+signed`, `message+signed` or
+`key+signed`. A signature that is invalid or cannot be verified shows `✗`
+(configurable with `--kind-invalid-signed-char`) followed by the kind
+character, e.g. `✗💬`, and the kind name becomes `post+signed+invalid` (and so
+on). Validity is checked like `tl verify`, importing the author's key when
+needed. Run `tl verify <ID>` for details.
 
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
@@ -485,6 +489,7 @@ Options:
 | `--kind-message-char <C>` | Character used to render direct messages in the table. |
 | `--kind-key-char <C>` | Character used to render published-key commits in the table. |
 | `--kind-signed-char <C>` | Character used to render signed messages in the table. |
+| `--kind-invalid-signed-char <C>` | Character used to render signed messages whose signature is invalid or could not be verified. |
 | `--user-char <C>`      | Character prefixed to the user name/id in the user column (default `@`). |
 | `--color-<FIELD> <SPEC>` | Color of a table column, e.g. `--color-user red,bold`. |
 | `--color-signed-char <SPEC>` | Color of the signed kind character.              |
@@ -600,7 +605,7 @@ sections and keys:
 | top-level          | `default_repo`, `data_dir` |
 | `[repo.<name>]`    | `pull_url`, `push_url`, `following` (sha3 id → URL), `aliases` (sha3 id → display alias) |
 | `[create]`         | `pull_url`, `push_url` |
-| `[list]`           | `limit`, `no_follow`, `reverse`, `format`, `fields`, `date_format`, `show_orphans`, `kind_post_char`, `kind_follow_char`, `kind_reply_char`, `kind_repost_char`, `kind_message_char`, `kind_key_char`, `kind_signed_char`, `user_char`, `color`, `colors`, `color_signed_char`, `color_message_url`, `regex_message_url`, `color_mention`, `regex_mention`, `reply_indent` |
+| `[list]`           | `limit`, `no_follow`, `reverse`, `format`, `fields`, `date_format`, `show_orphans`, `kind_post_char`, `kind_follow_char`, `kind_reply_char`, `kind_repost_char`, `kind_message_char`, `kind_key_char`, `kind_signed_char`, `kind_invalid_signed_char`, `user_char`, `color`, `colors`, `color_signed_char`, `color_message_url`, `regex_message_url`, `color_mention`, `regex_mention`, `reply_indent` |
 | `[post]`           | `sign`, `regex_mention` |
 | `[reply]`          | `sign` |
 | `[repost]`         | `sign` |

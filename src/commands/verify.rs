@@ -99,8 +99,36 @@ pub fn check_signature(
 
     let post = list::find_by_id(git, paths, config, repo, id)?
         .with_context(|| format!("no post with id `{id}` in the timeline"))?;
+    verify_post(git, paths, config, repo, &post)
+}
 
-    let (content, author_dir, label) = post_content(git, paths, config, repo, &post)?;
+/// Check the signature of a post without printing a verdict.
+///
+/// Extracts the post's `gpgsig` (for a repost the encapsulated original
+/// commit) and tries the keys the user holds locally before importing the
+/// author's published key. This is the reusable core of `tl verify`, `tl show`
+/// and the `tl list` validity indicator.
+///
+/// # Arguments
+///
+/// * `git` — the git backend to operate on.
+/// * `paths` — resolved filesystem layout.
+/// * `config` — configuration holding the repositories and signer settings.
+/// * `repo` — the name of the repository.
+/// * `post` — the resolved post to check.
+///
+/// # Returns
+///
+/// The verification status, or an error when the post's content cannot be
+/// read.
+pub fn verify_post(
+    git: &dyn Git,
+    paths: &Paths,
+    config: &Config,
+    repo: &str,
+    post: &list::Post,
+) -> Result<VerifyStatus> {
+    let (content, author_dir, label) = post_content(git, paths, config, repo, post)?;
 
     let (payload, signature) = match git::extract_commit_signature(&content) {
         Some(pair) => pair,

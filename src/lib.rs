@@ -183,21 +183,29 @@
 //!   width of their widest value so the table aligns vertically.
 //! * `--kind-post-char <C>` / `--kind-follow-char <C>` / `--kind-reply-char <C>`
 //!   / `--kind-repost-char <C>` / `--kind-message-char <C>`
-//!   / `--kind-key-char <C>` / `--kind-signed-char <C>` — the Unicode character
-//!   used to render each message kind in the table (the `kind_char` field).
-//!   Defaults are `💬`, `✚`, `⤷`, `🔁`, `✉` (message), `🔑` (key) and `✹`
-//!   (signed); the `[list]` config values `kind_post_char`, `kind_follow_char`,
-//!   `kind_reply_char`, `kind_repost_char`, `kind_message_char`,
-//!   `kind_key_char` and `kind_signed_char` are used when the flags are
-//!   absent.
+//!   / `--kind-key-char <C>` / `--kind-signed-char <C>`
+//!   / `--kind-invalid-signed-char <C>` — the Unicode character used to render
+//!   each message kind in the table (the `kind_char` field). Defaults are `💬`,
+//!   `✚`, `⤷`, `🔁`, `✉` (message), `🔑` (key), `✹` (signed) and `✗`
+//!   (invalid/unverifiable signature); the `[list]` config values
+//!   `kind_post_char`, `kind_follow_char`, `kind_reply_char`,
+//!   `kind_repost_char`, `kind_message_char`, `kind_key_char`,
+//!   `kind_signed_char` and `kind_invalid_signed_char` are used when the flags
+//!   are absent.
 //! * `--user-char <C>` — the character prefixed to the user name/id in the
 //!   `user` column (default `@`). The `[list] user_char` config value is used
 //!   when the flag is absent.
 //!
-//! Signed posts are flagged in the table: the kind name becomes `post+signed`,
+//! Signed posts are flagged in the table, distinguishing a **valid** signature
+//! from an invalid or unverifiable one: the kind name becomes `post+signed`,
 //! `follow+signed`, `reply+signed`, `repost+signed`, `message+signed` or
-//! `key+signed`, and the `kind_char` column shows the signed character followed
-//! by the kind character (e.g. `✹💬`), so the kind is never lost.
+//! `key+signed` when the signature verifies, and `post+signed+invalid` (and so
+//! on) when it does not. The `kind_char` column shows the signed character
+//! (`✹`) followed by the kind character (e.g. `✹💬`) for a valid signature and
+//! the invalid-signed character (`✗`) for an invalid or unverifiable one (e.g.
+//! `✗💬`), so the kind is never lost. Validity is checked with the same
+//! verification as `tl verify`; an author key that is not available locally is
+//! imported automatically.
 //! * `--color-<field> <SPEC>` — the color of a table column, as
 //!   `foreground,background,modifier` (e.g. `red,yellow,bold` or
 //!   `196,238,underline`). Colors may be named or a 256-color index; modifiers
@@ -574,3 +582,4 @@ pub mod ids;
 pub mod keyring;
 pub mod paths;
 pub mod sign;
+pub(crate) mod util;

@@ -185,24 +185,35 @@ Character used to render published-key commits in the table (default
 Character used to render signed messages in the table (default
 .BR ✹ ).
 .TP
+.BI "\-\-kind\-invalid\-signed\-char " CHAR
+Character used to render signed messages whose signature is invalid or could
+not be verified (default
+.BR ✗ ).
+.TP
 .BI "\-\-user\-char " CHAR
 Character prefixed to the user name/id in the
 .B user
 column (default
 .BR @ ).
 .PP
-Signed posts are flagged in the table: the kind name becomes
+Signed posts are flagged in the table, distinguishing a valid signature from
+an invalid or unverifiable one: the kind name becomes
 .BR post+signed ,
 .BR follow+signed ,
 .BR reply+signed ,
 .BR repost+signed ,
 .BR message+signed
 or
-.BR key+signed ,
-and the
+.BR key+signed
+when the signature verifies, and
+.BR post+signed+invalid
+(and so on) when it does not. The
 .B kind_char
 column shows the signed character followed by the kind character (e.g.
-.BR ✹💬 ).
+.BR ✹💬 )
+for a valid signature and the invalid-signed character for an invalid or
+unverifiable one (e.g.
+.BR ✗💬 ).
 .TP
 .BI "\-\-reply\-indent " N
 Spaces used to indent each reply nesting level in the table (default 2).
@@ -609,7 +620,7 @@ One section per repository:
 kind characters (
 .BR kind_post_char ", " kind_follow_char ", " kind_reply_char ", "
 .BR kind_repost_char ", " kind_message_char ", " kind_key_char ", "
-.BR kind_signed_char ),
+.BR kind_signed_char ", " kind_invalid_signed_char ),
 .BR user_char ", " color ", " colors ", " color_signed_char ", "
 .BR color_message_url ", " regex_message_url ", " color_mention ", "
 .BR regex_mention ", " reply_indent .

@@ -232,6 +232,7 @@ mod tests {
             depth: 0,
             commit: commit("m1", &format!("message {id} Q0lQSEVSRUQ=")),
             plaintext: plaintext.map(str::to_string),
+            signature_valid: None,
         };
         p.commit.message = format!("message {id} Q0lQSEVSRUQ=");
         p

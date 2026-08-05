@@ -310,6 +310,11 @@ pub struct List {
     ///
     /// The CLI `--kind-signed-char` flag overrides this value.
     pub kind_signed_char: Option<char>,
+    /// Character used to render signed messages whose signature is invalid or
+    /// could not be verified.
+    ///
+    /// The CLI `--kind-invalid-signed-char` flag overrides this value.
+    pub kind_invalid_signed_char: Option<char>,
     /// Character prefixed to the user name/id in the user column of the table.
     ///
     /// The CLI `--user-char` flag overrides this value.
@@ -499,6 +504,16 @@ impl Config {
     /// `Some(char)` when set in the config file, `None` otherwise.
     pub fn kind_key_char(&self) -> Option<char> {
         self.list.kind_key_char
+    }
+
+    /// The character configured to render signed messages with an invalid or
+    /// unverifiable signature in `tl list`.
+    ///
+    /// # Returns
+    ///
+    /// `Some(char)` when set in the config file, `None` otherwise.
+    pub fn kind_invalid_signed_char(&self) -> Option<char> {
+        self.list.kind_invalid_signed_char
     }
 
     /// The path to the `pqp` binary used for signing.
@@ -692,6 +707,7 @@ mod tests {
             "kind_message_char",
             "kind_key_char",
             "kind_signed_char",
+            "kind_invalid_signed_char",
             "user_char",
             "color",
             "colors",
@@ -746,6 +762,7 @@ mod tests {
         full.list.kind_message_char = Some('M');
         full.list.kind_key_char = Some('K');
         full.list.kind_signed_char = Some('S');
+        full.list.kind_invalid_signed_char = Some('X');
         full.list.user_char = Some('@');
         full.list.color = Some(true);
         full.list
@@ -804,6 +821,8 @@ mod tests {
         assert_eq!(round.list.kind_key_char, Some('K'));
         assert_eq!(round.kind_key_char(), Some('K'));
         assert_eq!(round.list.kind_signed_char, Some('S'));
+        assert_eq!(round.list.kind_invalid_signed_char, Some('X'));
+        assert_eq!(round.kind_invalid_signed_char(), Some('X'));
         assert_eq!(round.list.user_char, Some('@'));
         assert_eq!(round.list.color, Some(true));
         assert_eq!(

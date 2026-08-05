@@ -77,6 +77,7 @@ _tl() {
                         '--kind-message-char[Character used to render direct messages in the table]:char:' \
                         '--kind-key-char[Character used to render published-key commits in the table]:char:' \
                         '--kind-signed-char[Character used to render signed messages in the table]:char:' \
+                        '--kind-invalid-signed-char[Character used to render signed messages with an invalid signature]:char:' \
                         '--user-char[Character prefixed to the user name/id in the user column]:char:' \
                         '--reply-indent[Spaces to indent each reply nesting level]:N:' \
                         '--color-id[Color of the id column]:spec:' \

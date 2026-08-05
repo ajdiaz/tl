@@ -112,22 +112,25 @@ impl Cipher for GpgCipher {
     fn encrypt(&self, plaintext: &[u8], key_file: &std::path::Path) -> Result<Vec<u8>> {
         let dir = tempdir().context("cannot create temp dir")?;
         let input = dir.path().join("plaintext");
-        let output = dir.path().join("ciphertext");
+        let cipher_path = dir.path().join("ciphertext");
         write_file(&input, plaintext)?;
 
-        let status = Command::new(&self.program)
-            .args(["--batch", "--yes", "--no-tty", "--trust-model", "always"])
-            .arg("--recipient-file")
-            .arg(key_file)
-            .arg("--output")
-            .arg(&output)
-            .arg(&input)
-            .status()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
-        if !status.success() {
-            bail!("`{} --recipient-file` encryption failed", self.program);
+        let program = &self.program;
+        let out = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.args(["--batch", "--yes", "--no-tty", "--trust-model", "always"])
+                .arg("--recipient-file")
+                .arg(key_file)
+                .arg("--output")
+                .arg(&cipher_path)
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
+        if !out.status.success() {
+            bail!("`{program} --recipient-file` encryption failed");
         }
-        std::fs::read(&output).context("cannot read ciphertext")
+        std::fs::read(&cipher_path).context("cannot read ciphertext")
     }
 
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
@@ -135,16 +138,19 @@ impl Cipher for GpgCipher {
         let input = dir.path().join("ciphertext");
         write_file(&input, ciphertext)?;
 
-        let output = Command::new(&self.program)
-            .arg("--homedir")
-            .arg(&self.homedir)
-            .args(["--batch", "--yes", "--no-tty", "--decrypt"])
-            .arg(&input)
-            .output()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
+        let program = &self.program;
+        let output = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--homedir")
+                .arg(&self.homedir)
+                .args(["--batch", "--yes", "--no-tty", "--decrypt"])
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            bail!("`{} --decrypt` failed: {}", self.program, stderr.trim());
+            bail!("`{program} --decrypt` failed: {}", stderr.trim());
         }
         Ok(output.stdout)
     }
@@ -200,34 +206,34 @@ impl Cipher for PqpCipher {
         // the recipient's public key is imported into a dedicated keyring and
         // addressed by the key id `pqp` assigns on import. The tool's chatter
         // is captured and discarded; only errors surface.
-        let import = Command::new(&self.program)
-            .arg("--keyring-path")
-            .arg(&keyring)
-            .args(["import", "--dont-ask-confirmation"])
-            .arg(key_file)
-            .output()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
+        let program = &self.program;
+        let import = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--keyring-path")
+                .arg(&keyring)
+                .args(["import", "--dont-ask-confirmation"])
+                .arg(key_file);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
         if !import.status.success() {
-            bail!(
-                "`{} import` failed: {}",
-                self.program,
-                stderr_text(&import.stderr)
-            );
+            bail!("`{program} import` failed: {}", stderr_text(&import.stderr));
         }
         let recipient = pqp_key_id(&self.program, &keyring)?;
 
-        let encrypt = Command::new(&self.program)
-            .arg("--keyring-path")
-            .arg(&keyring)
-            .args(["encrypt", "--recipient", &recipient, "--output"])
-            .arg(&output)
-            .arg(&input)
-            .output()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
+        let encrypt = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--keyring-path")
+                .arg(&keyring)
+                .args(["encrypt", "--recipient", &recipient, "--output"])
+                .arg(&output)
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
         if !encrypt.status.success() {
             bail!(
-                "`{} encrypt` failed: {}",
-                self.program,
+                "`{program} encrypt` failed: {}",
                 stderr_text(&encrypt.stderr)
             );
         }
@@ -243,18 +249,20 @@ impl Cipher for PqpCipher {
         // `pqp` writes the decrypted payload to the `--output` file rather
         // than stdout; the keys are created without a passphrase, so
         // `--no-passphrase` avoids a TTY prompt. Tool chatter is discarded.
-        let decrypt = Command::new(&self.program)
-            .arg("--keyring-path")
-            .arg(&self.keyring)
-            .args(["decrypt", "--no-passphrase", "--output"])
-            .arg(&output)
-            .arg(&input)
-            .output()
-            .with_context(|| format!("cannot run `{}`", self.program))?;
+        let program = &self.program;
+        let decrypt = crate::util::run_retry(|| {
+            let mut cmd = Command::new(program);
+            cmd.arg("--keyring-path")
+                .arg(&self.keyring)
+                .args(["decrypt", "--no-passphrase", "--output"])
+                .arg(&output)
+                .arg(&input);
+            cmd
+        })
+        .with_context(|| format!("cannot run `{program}`"))?;
         if !decrypt.status.success() {
             bail!(
-                "`{} decrypt` failed: {}",
-                self.program,
+                "`{program} decrypt` failed: {}",
                 stderr_text(&decrypt.stderr)
             );
         }
@@ -295,12 +303,14 @@ fn stderr_text(stderr: &[u8]) -> String {
 ///
 /// The key id, or an error when `list-keys` fails or reports no key.
 fn pqp_key_id(program: &str, keyring: &Path) -> Result<String> {
-    let output = Command::new(program)
-        .arg("--keyring-path")
-        .arg(keyring)
-        .args(["list-keys", "--format", "json"])
-        .output()
-        .with_context(|| format!("cannot run `{program}`"))?;
+    let output = crate::util::run_retry(|| {
+        let mut cmd = Command::new(program);
+        cmd.arg("--keyring-path")
+            .arg(keyring)
+            .args(["list-keys", "--format", "json"]);
+        cmd
+    })
+    .with_context(|| format!("cannot run `{program}`"))?;
     if !output.status.success() {
         bail!("`{program} list-keys` failed");
     }

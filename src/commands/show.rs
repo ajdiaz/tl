@@ -181,6 +181,7 @@ mod tests {
             depth: 0,
             commit: commit(&format!("c{id}"), msg),
             plaintext: None,
+            signature_valid: None,
         }
     }
 

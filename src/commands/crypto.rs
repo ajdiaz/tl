@@ -288,13 +288,18 @@ fn generate_keypair(
 fn generate_pqp(program: &str, keyring: &Path, identity: &str) -> Result<(String, Vec<u8>)> {
     std::fs::create_dir_all(keyring)
         .with_context(|| format!("cannot create keyring `{}`", keyring.display()))?;
-    let status = Command::new(program)
-        .arg("--keyring-path")
-        .arg(keyring)
-        .args(["gen-key", "--user", identity, "--no-passphrase"])
-        .status()
-        .with_context(|| format!("cannot run `{program}`"))?;
-    if !status.success() {
+    let status = crate::util::run_retry(|| {
+        let mut cmd = Command::new(program);
+        cmd.arg("--keyring-path").arg(keyring).args([
+            "gen-key",
+            "--user",
+            identity,
+            "--no-passphrase",
+        ]);
+        cmd
+    })
+    .with_context(|| format!("cannot run `{program}`"))?;
+    if !status.status.success() {
         bail!("`{program} gen-key` failed");
     }
     let keys = list_pqp_keys(program, keyring).context("cannot list the generated keys")?;
@@ -322,15 +327,17 @@ fn generate_pqp(program: &str, keyring: &Path, identity: &str) -> Result<(String
 fn export_pqp(program: &str, keyring: &Path, key_id: &str) -> Result<Vec<u8>> {
     let tmp = tempfile::tempdir().context("cannot create temp dir")?;
     let out = tmp.path().join("pubkey");
-    let status = Command::new(program)
-        .arg("--keyring-path")
-        .arg(keyring)
-        .args(["export", key_id, "-o"])
-        .arg(&out)
-        .args(["--format", "pqp"])
-        .status()
-        .with_context(|| format!("cannot run `{program}`"))?;
-    if !status.success() {
+    let status = crate::util::run_retry(|| {
+        let mut cmd = Command::new(program);
+        cmd.arg("--keyring-path")
+            .arg(keyring)
+            .args(["export", key_id, "-o"])
+            .arg(&out)
+            .args(["--format", "pqp"]);
+        cmd
+    })
+    .with_context(|| format!("cannot run `{program}`"))?;
+    if !status.status.success() {
         bail!("`{program} export` failed");
     }
     std::fs::read(&out).context("cannot read exported public key")
@@ -351,10 +358,9 @@ fn generate_gpg(program: &str, homedir: &Path, identity: &str) -> Result<(String
     std::fs::create_dir_all(homedir)
         .with_context(|| format!("cannot create keyring `{}`", homedir.display()))?;
     let user_id = format!("{identity} <{identity}@tl>");
-    let status = Command::new(program)
-        .arg("--homedir")
-        .arg(homedir)
-        .args([
+    let status = crate::util::run_retry(|| {
+        let mut cmd = Command::new(program);
+        cmd.arg("--homedir").arg(homedir).args([
             "--batch",
             "--pinentry-mode",
             "loopback",
@@ -365,10 +371,11 @@ fn generate_gpg(program: &str, homedir: &Path, identity: &str) -> Result<(String
             "default",
             "default",
             "never",
-        ])
-        .status()
-        .with_context(|| format!("cannot run `{program}`"))?;
-    if !status.success() {
+        ]);
+        cmd
+    })
+    .with_context(|| format!("cannot run `{program}`"))?;
+    if !status.status.success() {
         bail!("`{program} --quick-gen-key` failed");
     }
     let keys = list_gpg_keys(program, homedir).context("cannot list the generated keys")?;
@@ -396,12 +403,14 @@ fn generate_gpg(program: &str, homedir: &Path, identity: &str) -> Result<(String
 ///
 /// The armored public key bytes.
 fn export_gpg(program: &str, homedir: &Path, key_id: &str) -> Result<Vec<u8>> {
-    let output = Command::new(program)
-        .arg("--homedir")
-        .arg(homedir)
-        .args(["--batch", "--armor", "--export", key_id])
-        .output()
-        .with_context(|| format!("cannot run `{program}`"))?;
+    let output = crate::util::run_retry(|| {
+        let mut cmd = Command::new(program);
+        cmd.arg("--homedir")
+            .arg(homedir)
+            .args(["--batch", "--armor", "--export", key_id]);
+        cmd
+    })
+    .with_context(|| format!("cannot run `{program}`"))?;
     if !output.status.success() {
         bail!("`{program} --export` failed");
     }
@@ -419,12 +428,14 @@ fn export_gpg(program: &str, homedir: &Path, key_id: &str) -> Result<Vec<u8>> {
 ///
 /// The keys reported by `pqp list-keys --format json`.
 pub fn list_pqp_keys(program: &str, keyring: &Path) -> Result<Vec<KeyInfo>> {
-    let output = Command::new(program)
-        .arg("--keyring-path")
-        .arg(keyring)
-        .args(["list-keys", "--format", "json"])
-        .output()
-        .with_context(|| format!("cannot run `{program}`"))?;
+    let output = crate::util::run_retry(|| {
+        let mut cmd = Command::new(program);
+        cmd.arg("--keyring-path")
+            .arg(keyring)
+            .args(["list-keys", "--format", "json"]);
+        cmd
+    })
+    .with_context(|| format!("cannot run `{program}`"))?;
     if !output.status.success() {
         bail!("`{program} list-keys` failed");
     }
@@ -513,12 +524,14 @@ struct PqpKeyJson {
 ///
 /// The secret keys reported by `gpg --with-colons --list-secret-keys`.
 pub fn list_gpg_keys(program: &str, homedir: &Path) -> Result<Vec<KeyInfo>> {
-    let output = Command::new(program)
-        .arg("--homedir")
-        .arg(homedir)
-        .args(["--batch", "--with-colons", "--list-secret-keys"])
-        .output()
-        .with_context(|| format!("cannot run `{program}`"))?;
+    let output = crate::util::run_retry(|| {
+        let mut cmd = Command::new(program);
+        cmd.arg("--homedir")
+            .arg(homedir)
+            .args(["--batch", "--with-colons", "--list-secret-keys"]);
+        cmd
+    })
+    .with_context(|| format!("cannot run `{program}`"))?;
     // An empty keyring makes `gpg` exit non-zero with no stdout.
     if !output.status.success() && output.stdout.is_empty() {
         return Ok(Vec::new());

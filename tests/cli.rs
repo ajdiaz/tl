@@ -1635,17 +1635,18 @@ fn list_flags_signed_posts() {
     .to_string();
     git(&timeline, &["update-ref", "HEAD", &signed_hash]);
 
-    // Default list: the signed post shows the signed character followed by the
-    // kind character (`✹💬`). The kind column is sized to 3 cells and the plain
-    // post's kind char is padded on the left to line up.
+    // Default list: the signed post's signature cannot be verified (no key or
+    // tool is available), so it shows the invalid-signed character followed by
+    // the kind character (`✗💬`). The kind column is sized to 3 cells and the
+    // plain post's kind char is padded on the left to line up.
     let list = ok(&data, &config, &["list"]);
-    assert!(list.contains("✹💬  signed post"), "list:\n{list}");
+    assert!(list.contains("✗💬  signed post"), "list:\n{list}");
     assert!(list.contains(" 💬  plain post"), "list:\n{list}");
 
-    // Kind names append +signed.
+    // Kind names append +signed+invalid for unverifiable signatures.
     let names = ok(&data, &config, &["list", "--fields", "id,kind,message"]);
-    assert!(names.contains("post+signed"), "names:\n{names}");
-    assert!(names.contains("post         plain post"), "names:\n{names}");
+    assert!(names.contains("post+signed+invalid"), "names:\n{names}");
+    assert!(names.contains("plain post"), "names:\n{names}");
 }
 
 #[test]
@@ -2859,4 +2860,113 @@ fn search_matches_message_plaintext_not_ciphertext() {
     let out = ok(&data, &config, &["search", "Q0lQSEVSRUQ="]);
     assert!(!out.contains("Q0lQSEVSRUQ="), "search was:\n{out}");
     assert!(!out.contains("secret hello"), "search was:\n{out}");
+}
+
+/// Write a fake `pqp` binary like `fake_pqp_signing` but whose `verify` always
+/// fails, so signed posts show up as invalid.
+fn fake_pqp_verify_failing(dir: &Path, identity: &str) -> PathBuf {
+    let keys = format!(
+        "[{{\"key_id\":\"fake-key\",\"user_id\":\"{identity}\",\"created_at\":\"2026-08-05T10:00:00+00:00\",\"has_public\":true,\"has_secret\":true,\"type\":\"pub+sec\",\"kem_algorithm\":\"ML-KEM-768\",\"sign_algorithm\":\"ML-DSA-65\",\"compress_algorithm\":\"zstd\",\"expiration_date\":\"2031-08-05\",\"expired\":false,\"fingerprint\":\"fp\"}}]"
+    );
+    let bin = dir.join("pqp");
+    std::fs::write(
+        &bin,
+        format!(
+            "#!/bin/sh\n\
+             case \" $* \" in\n\
+               *\" list-keys \"*) printf '%s' '{keys}'; exit 0 ;;\n\
+             esac\n\
+             case \" $* \" in\n\
+               *\" sign \"*)\n\
+                 prev=\"\"; out=\"\"; input=\"\"\n\
+                 for a in \"$@\"; do\n\
+                   if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi\n\
+                   case \"$a\" in\n\
+                     -u|-o|--no-passphrase|--allow-expired|sign) ;;\n\
+                     -*) ;;\n\
+                     *) input=\"$a\" ;;\n\
+                   esac\n\
+                   prev=\"$a\"\n\
+                 done\n\
+                 cp \"$input\" \"$out\"\n\
+                 exit 0 ;;\n\
+             esac\n\
+             exit 1\n"
+        ),
+    )
+    .expect("write fake pqp");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    bin
+}
+
+/// Helper that creates a repo, publishes a signing key and runs `tl post --sign`.
+fn signed_post_setup(dir: &Path, fake_bin: &Path) -> (PathBuf, PathBuf) {
+    let data = dir.join("data");
+    let config = dir.join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    std::fs::create_dir_all(data.join("keyring").join("private").join("pqp")).expect("mkdir");
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[sign]\nprogram = \"{}\"\n",
+            fake_bin.display()
+        ),
+    )
+    .expect("write config");
+    (data, config)
+}
+
+#[test]
+fn list_flags_valid_signatures() {
+    let dir = TempDir::new().expect("tempdir");
+    let identity = tl::ids::user_id("p");
+    let fake_bin = fake_pqp_signing(dir.path(), &identity, &["fake-key"]);
+    let (data, config) = signed_post_setup(dir.path(), &fake_bin);
+
+    ok(&data, &config, &["post", "--sign", "valid signed post"]);
+
+    // A verifiable signature keeps the +signed kind and the signed char.
+    let out = ok(&data, &config, &["list", "--fields", "kind,kind_char"]);
+    assert!(out.contains("post+signed"), "list was:\n{out}");
+    assert!(out.contains("✹💬"), "list was:\n{out}");
+    assert!(!out.contains("invalid"), "list was:\n{out}");
+}
+
+#[test]
+fn list_flags_invalid_signatures() {
+    let dir = TempDir::new().expect("tempdir");
+    let identity = tl::ids::user_id("p");
+    let fake_bin = fake_pqp_verify_failing(dir.path(), &identity);
+    let (data, config) = signed_post_setup(dir.path(), &fake_bin);
+
+    ok(&data, &config, &["post", "--sign", "invalid signed post"]);
+
+    // An unverifiable signature gets its own kind and char.
+    let out = ok(&data, &config, &["list", "--fields", "kind,kind_char"]);
+    assert!(out.contains("post+signed+invalid"), "list was:\n{out}");
+    assert!(out.contains("✗💬"), "list was:\n{out}");
+
+    // The invalid char is configurable.
+    let out = ok(
+        &data,
+        &config,
+        &[
+            "list",
+            "--fields",
+            "kind_char",
+            "--kind-invalid-signed-char",
+            "X",
+        ],
+    );
+    assert!(out.contains("X💬"), "list was:\n{out}");
 }

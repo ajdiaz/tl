@@ -152,26 +152,30 @@ impl Keyring {
             .with_context(|| format!("cannot create keyring `{}`", dir.display()))?;
         match format {
             SigFormat::Pgp => {
-                let status = Command::new(program)
-                    .arg("--homedir")
-                    .arg(&dir)
-                    .args(["--batch", "--import"])
-                    .arg(key_file)
-                    .status()
-                    .with_context(|| format!("cannot run `{program}`"))?;
-                if !status.success() {
+                let status = crate::util::run_retry(|| {
+                    let mut cmd = Command::new(program);
+                    cmd.arg("--homedir")
+                        .arg(&dir)
+                        .args(["--batch", "--import"])
+                        .arg(key_file);
+                    cmd
+                })
+                .with_context(|| format!("cannot run `{program}`"))?;
+                if !status.status.success() {
                     bail!("`{program} --import` failed");
                 }
             }
             SigFormat::Pqp => {
-                let status = Command::new(program)
-                    .arg("--keyring-path")
-                    .arg(&dir)
-                    .args(["import", "--dont-ask-confirmation"])
-                    .arg(key_file)
-                    .status()
-                    .with_context(|| format!("cannot run `{program}`"))?;
-                if !status.success() {
+                let status = crate::util::run_retry(|| {
+                    let mut cmd = Command::new(program);
+                    cmd.arg("--keyring-path")
+                        .arg(&dir)
+                        .args(["import", "--dont-ask-confirmation"])
+                        .arg(key_file);
+                    cmd
+                })
+                .with_context(|| format!("cannot run `{program}`"))?;
+                if !status.status.success() {
                     bail!("`{program} import` failed");
                 }
             }
@@ -210,23 +214,26 @@ impl Keyring {
         write_file(&payload_file, payload)?;
 
         let output = match format {
-            SigFormat::Pgp => Command::new(program)
-                .arg("--homedir")
-                .arg(&dir)
-                .args(["--batch", "--verify"])
-                .arg(&sig_file)
-                .arg(&payload_file)
-                .output()
-                .with_context(|| format!("cannot run `{program}`"))?,
-            SigFormat::Pqp => Command::new(program)
-                .arg("--keyring-path")
-                .arg(&dir)
-                .arg("verify")
-                .arg(&sig_file)
-                .arg(&payload_file)
-                .output()
-                .with_context(|| format!("cannot run `{program}`"))?,
-        };
+            SigFormat::Pgp => crate::util::run_retry(|| {
+                let mut cmd = Command::new(program);
+                cmd.arg("--homedir")
+                    .arg(&dir)
+                    .args(["--batch", "--verify"])
+                    .arg(&sig_file)
+                    .arg(&payload_file);
+                cmd
+            }),
+            SigFormat::Pqp => crate::util::run_retry(|| {
+                let mut cmd = Command::new(program);
+                cmd.arg("--keyring-path")
+                    .arg(&dir)
+                    .arg("verify")
+                    .arg(&sig_file)
+                    .arg(&payload_file);
+                cmd
+            }),
+        }
+        .with_context(|| format!("cannot run `{program}`"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             bail!("`{program}` verification failed: {}", stderr.trim());

@@ -55,7 +55,7 @@ _tl() {
         list)
             case "${cur}" in
                 -*)
-                    COMPREPLY=( $(compgen -W "--limit --no-follow --reverse --date-format --show-orphans --format --fields --kind-post-char --kind-follow-char --kind-reply-char --kind-repost-char --kind-message-char --kind-key-char --kind-signed-char --user-char --reply-indent --color-id --color-date --color-user --color-kind --color-kind-char --color-message --color-account --color-commit --color-repo --color-message-id --color-parent --color-signed-char --color-message-url --regex-message-url --color-mention --regex-mention --help" -- "${cur}") )
+                    COMPREPLY=( $(compgen -W "--limit --no-follow --reverse --date-format --show-orphans --format --fields --kind-post-char --kind-follow-char --kind-reply-char --kind-repost-char --kind-message-char --kind-key-char --kind-signed-char --kind-invalid-signed-char --user-char --reply-indent --color-id --color-date --color-user --color-kind --color-kind-char --color-message --color-account --color-commit --color-repo --color-message-id --color-parent --color-signed-char --color-message-url --regex-message-url --color-mention --regex-mention --help" -- "${cur}") )
                     return 0
                     ;;
             esac

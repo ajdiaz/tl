@@ -81,6 +81,10 @@ pub struct Post {
     /// plaintext. `None` for every other post, and for messages that could not
     /// be decrypted (no private key available, or a payload not meant for us).
     pub plaintext: Option<String>,
+    /// For signed messages, whether the signature verifies: `Some(true)` for a
+    /// valid signature, `Some(false)` for an invalid or unverifiable one, and
+    /// `None` for unsigned messages (or when verification was not run).
+    pub signature_valid: Option<bool>,
 }
 
 impl Post {
@@ -118,6 +122,44 @@ impl Post {
 /// message that could not be decrypted.
 pub const MESSAGE_HIDDEN: &str = "(encrypted message)";
 
+/// Determine the signature validity of a post for the `tl list` validity
+/// indicator, or `None` when the post is unsigned.
+///
+/// Only commits that carry a `gpgsig` header are verified (using the same
+/// logic as `tl verify`); unsigned ones return `None` so the ordinary
+/// rendering is used. An unverifiable signature — missing author key, missing
+/// tool, or an actually invalid signature — yields `Some(false)`.
+///
+/// # Arguments
+///
+/// * `git` — the git backend to operate on.
+/// * `paths` — resolved filesystem layout.
+/// * `config` — configuration holding the signer settings.
+/// * `repo` — the name of the repository.
+/// * `post` — the post to check.
+///
+/// # Returns
+///
+/// `Some(true)` when the signature verifies, `Some(false)` when it is invalid
+/// or unverifiable, and `None` when the post is not signed.
+pub fn signature_valid(
+    git: &dyn Git,
+    paths: &Paths,
+    config: &Config,
+    repo: &str,
+    post: &Post,
+) -> Option<bool> {
+    if !post.commit.signed {
+        return None;
+    }
+    match crate::commands::verify::verify_post(git, paths, config, repo, post) {
+        Ok(crate::commands::verify::VerifyStatus::Valid) => Some(true),
+        Ok(crate::commands::verify::VerifyStatus::Unsigned) => None,
+        Ok(crate::commands::verify::VerifyStatus::Unverified { .. }) => Some(false),
+        Err(_) => Some(false),
+    }
+}
+
 /// The Unicode characters used to render each message kind in the table, plus
 /// the character prefixed to the user column.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,13 +178,17 @@ pub struct KindChars {
     pub key: char,
     /// Character shown for a signed message.
     pub signed: char,
+    /// Character shown for a signed message whose signature is invalid or
+    /// could not be verified.
+    pub invalid_signed: char,
     /// Character prefixed to the user name/id in the user column.
     pub user: char,
 }
 
 impl Default for KindChars {
     /// `💬` for posts, `✚` for follows, `⤷` for replies, `🔁` for reposts,
-    /// `✉` for messages, `🔑` for published keys, `✹` for signed messages and
+    /// `✉` for messages, `🔑` for published keys, `✹` for signed messages,
+    /// `✗` for signed messages with an invalid or unverifiable signature, and
     /// `@` for the user column.
     fn default() -> Self {
         KindChars {
@@ -153,6 +199,7 @@ impl Default for KindChars {
             message: '✉',
             key: '🔑',
             signed: '✹',
+            invalid_signed: '✗',
             user: '@',
         }
     }
@@ -170,6 +217,8 @@ impl KindChars {
     /// * `message` — optional override for direct messages.
     /// * `key` — optional override for published-key commits.
     /// * `signed` — optional override for signed messages.
+    /// * `invalid_signed` — optional override for signed messages whose
+    ///   signature is invalid or unverifiable.
     /// * `user` — optional override for the user column prefix.
     ///
     /// # Returns
@@ -184,6 +233,7 @@ impl KindChars {
         message: Option<char>,
         key: Option<char>,
         signed: Option<char>,
+        invalid_signed: Option<char>,
         user: Option<char>,
     ) -> Self {
         let base = KindChars::default();
@@ -195,6 +245,7 @@ impl KindChars {
             message: message.unwrap_or(base.message),
             key: key.unwrap_or(base.key),
             signed: signed.unwrap_or(base.signed),
+            invalid_signed: invalid_signed.unwrap_or(base.invalid_signed),
             user: user.unwrap_or(base.user),
         }
     }
@@ -319,23 +370,30 @@ impl Field {
             Field::User => format!("{}{}", kind_chars.user, post.source),
             Field::Kind => {
                 let base = post.commit.kind().to_string();
-                if post.commit.signed {
-                    format!("{base}+signed")
-                } else {
-                    base
+                match post.signature_valid {
+                    Some(false) => format!("{base}+signed+invalid"),
+                    Some(true) => format!("{base}+signed"),
+                    None => {
+                        if post.commit.signed {
+                            format!("{base}+signed")
+                        } else {
+                            base
+                        }
+                    }
                 }
             }
             Field::KindChar => {
-                if post.commit.signed {
-                    // The signed character precedes the kind character so both
-                    // are visible, e.g. `✹💬` for a signed post.
-                    format!(
-                        "{}{}",
-                        kind_chars.signed,
-                        kind_chars.char_for(post.commit.kind())
-                    )
-                } else {
-                    kind_chars.char_for(post.commit.kind()).to_string()
+                let kind_char = kind_chars.char_for(post.commit.kind());
+                match post.signature_valid {
+                    Some(false) => format!("{}{kind_char}", kind_chars.invalid_signed),
+                    Some(true) => format!("{}{kind_char}", kind_chars.signed),
+                    None => {
+                        if post.commit.signed {
+                            format!("{}{kind_char}", kind_chars.signed)
+                        } else {
+                            kind_char.to_string()
+                        }
+                    }
                 }
             }
             Field::Message => post.display_message(),
@@ -575,7 +633,7 @@ impl TableColors {
             }
         }
         if spans.is_empty() {
-            return self.paint(Field::Message, false, text);
+            return self.paint(Field::Message, None, text);
         }
         spans.sort_by_key(|(start, ..)| *start);
         let mut out = String::with_capacity(text.len());
@@ -587,34 +645,36 @@ impl TableColors {
                 // collides with a URL); keep the first one.
                 continue;
             }
-            out.push_str(&self.paint(Field::Message, false, &text[cursor..start]));
+            out.push_str(&self.paint(Field::Message, None, &text[cursor..start]));
             out.push_str(&painted);
             cursor = end;
             last_end = end;
         }
-        out.push_str(&self.paint(Field::Message, false, &text[cursor..]));
+        out.push_str(&self.paint(Field::Message, None, &text[cursor..]));
         out
     }
 
     /// Paint a cell's value for a field, honouring the enabled switch.
     ///
-    /// For the [`Field::KindChar`] of a signed post the dedicated signed color
-    /// is used.
+    /// For the [`Field::KindChar`] of a signed post whose signature verifies
+    /// the dedicated signed color is used; invalid or unverifiable signatures
+    /// (and unsigned posts) fall back to the field's own color.
     ///
     /// # Arguments
     ///
     /// * `field` — the field the cell belongs to.
-    /// * `signed` — whether the post is signed.
+    /// * `signature_valid` — `Some(true)` for a valid signature, `Some(false)`
+    ///   for an invalid or unverifiable one, `None` when the post is unsigned.
     /// * `text` — the cell value.
     ///
     /// # Returns
     ///
     /// The painted text.
-    pub fn paint(&self, field: Field, signed: bool, text: &str) -> String {
+    pub fn paint(&self, field: Field, signature_valid: Option<bool>, text: &str) -> String {
         if !self.enabled {
             return text.to_string();
         }
-        if field == Field::KindChar && signed {
+        if field == Field::KindChar && signature_valid == Some(true) {
             if let Some(spec) = &self.signed {
                 return spec.paint(text);
             }
@@ -664,7 +724,7 @@ pub fn render_row(
             if *f == Field::Message {
                 colors.paint_message(&cell)
             } else {
-                colors.paint(*f, post.commit.signed, &cell)
+                colors.paint(*f, post.signature_valid, &cell)
             }
         })
         .collect::<Vec<_>>()
@@ -738,7 +798,7 @@ pub fn render_table(
         .iter()
         .enumerate()
         .map(|(row_idx, row)| {
-            let signed = posts[row_idx].commit.signed;
+            let signature_valid = posts[row_idx].signature_valid;
             row.iter()
                 .enumerate()
                 .map(|(col, cell)| {
@@ -757,7 +817,7 @@ pub fn render_table(
                     if fields[col] == Field::Message {
                         colors.paint_message(&padded)
                     } else {
-                        colors.paint(fields[col], signed, &padded)
+                        colors.paint(fields[col], signature_valid, &padded)
                     }
                 })
                 .collect::<Vec<_>>()
@@ -1110,6 +1170,7 @@ fn collect_posts(
             depth: 0,
             commit,
             plaintext: None,
+            signature_valid: None,
         });
     }
 
@@ -1129,6 +1190,7 @@ fn collect_posts(
                 depth: 0,
                 commit,
                 plaintext,
+                signature_valid: None,
             });
         }
     }
@@ -1153,6 +1215,7 @@ fn collect_posts(
                     depth: 0,
                     commit,
                     plaintext: None,
+                    signature_valid: None,
                 });
             }
             // Received direct messages are addressed to us: they live on a
@@ -1168,6 +1231,7 @@ fn collect_posts(
                     depth: 0,
                     commit,
                     plaintext,
+                    signature_valid: None,
                 });
             }
         }
@@ -1398,6 +1462,7 @@ mod tests {
                 signed: false,
             },
             plaintext: None,
+            signature_valid: None,
         }
     }
 
@@ -1601,6 +1666,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         assert_eq!(
             render_row(
@@ -1644,7 +1710,8 @@ mod tests {
         assert_eq!(row, "@main");
 
         // A custom user char replaces the default prefix.
-        let custom = KindChars::from_options(None, None, None, None, None, None, None, Some('~'));
+        let custom =
+            KindChars::from_options(None, None, None, None, None, None, None, None, Some('~'));
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1688,7 +1755,8 @@ mod tests {
         assert_eq!(row, "✹💬");
 
         // The signed char is configurable and still precedes the kind char.
-        let custom = KindChars::from_options(None, None, None, None, None, None, Some('S'), None);
+        let custom =
+            KindChars::from_options(None, None, None, None, None, None, Some('S'), None, None);
         let row = render_row(
             &p,
             DEFAULT_DATE_FORMAT,
@@ -1701,16 +1769,82 @@ mod tests {
     }
 
     #[test]
+    fn render_row_distinguishes_valid_and_invalid_signatures() {
+        let url = "https://example.com/a.git";
+        let chars = KindChars::default();
+        let colors = TableColors::default();
+
+        // A valid signature keeps the plain +signed suffix and the signed char.
+        let mut valid = post("01", "p1", url, "a post");
+        valid.commit.signed = true;
+        valid.signature_valid = Some(true);
+        let row = render_row(
+            &valid,
+            DEFAULT_DATE_FORMAT,
+            &chars,
+            &colors,
+            &Field::parse("kind").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "post+signed");
+        let row = render_row(
+            &valid,
+            DEFAULT_DATE_FORMAT,
+            &chars,
+            &colors,
+            &Field::parse("kind_char").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "✹💬");
+
+        // An invalid or unverifiable signature gets its own kind and char.
+        let mut invalid = post("02", "p2", url, "a post");
+        invalid.commit.signed = true;
+        invalid.signature_valid = Some(false);
+        let row = render_row(
+            &invalid,
+            DEFAULT_DATE_FORMAT,
+            &chars,
+            &colors,
+            &Field::parse("kind").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "post+signed+invalid");
+        let row = render_row(
+            &invalid,
+            DEFAULT_DATE_FORMAT,
+            &chars,
+            &colors,
+            &Field::parse("kind_char").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "✗💬");
+
+        // The invalid char is configurable too.
+        let custom =
+            KindChars::from_options(None, None, None, None, None, None, None, Some('X'), None);
+        let row = render_row(
+            &invalid,
+            DEFAULT_DATE_FORMAT,
+            &custom,
+            &colors,
+            &Field::parse("kind_char").expect("parse"),
+            0,
+        );
+        assert_eq!(row, "X💬");
+    }
+
+    #[test]
     fn table_colors_paint_signed_kind_char() {
         let mut colors = TableColors::default();
         colors.set_enabled(true);
         colors.set_signed(crate::color::ColorSpec::parse("green").expect("parse"));
         assert_eq!(
-            colors.paint(Field::KindChar, true, "S"),
+            colors.paint(Field::KindChar, Some(true), "S"),
             "\x1b[38;5;2mS\x1b[0m"
         );
         assert_eq!(
-            colors.paint(Field::KindChar, false, "💬"),
+            colors.paint(Field::KindChar, None, "💬"),
             "\x1b[38;5;3;1m💬\x1b[0m"
         );
     }
@@ -1840,12 +1974,9 @@ mod tests {
             Field::Id,
             crate::color::ColorSpec::parse("blue").expect("parse"),
         );
-        assert_eq!(
-            colors.paint(Field::Id, false, "1."),
-            "\x1b[38;5;4m1.\x1b[0m"
-        );
+        assert_eq!(colors.paint(Field::Id, None, "1."), "\x1b[38;5;4m1.\x1b[0m");
         // A field with no spec is unchanged.
-        assert_eq!(colors.paint(Field::Message, false, "hi"), "hi");
+        assert_eq!(colors.paint(Field::Message, None, "hi"), "hi");
     }
 
     #[test]

@@ -198,6 +198,10 @@ struct ListArgs {
     /// Character used to render signed messages in the table.
     #[arg(long)]
     kind_signed_char: Option<char>,
+    /// Character used to render signed messages whose signature is invalid or
+    /// could not be verified.
+    #[arg(long)]
+    kind_invalid_signed_char: Option<char>,
     /// Character prefixed to the user name/id in the user column.
     #[arg(long)]
     user_char: Option<char>,
@@ -496,11 +500,20 @@ fn run() -> Result<ExitCode> {
                 reverse,
                 show_orphans,
             };
-            let posts = commands::list::run(&git, &paths, &config, &repo, options)?;
+            let mut posts = commands::list::run(&git, &paths, &config, &repo, options)?;
             let date_format =
                 commands::list::resolve_date_format(args.date_format.as_deref(), &config);
             match format {
                 ListFormat::Table => {
+                    // Signed posts are flagged with whether their signature
+                    // verifies, using a different kind and character for
+                    // invalid or unverifiable ones.
+                    for post in posts.iter_mut() {
+                        if post.commit.signed {
+                            post.signature_valid =
+                                commands::list::signature_valid(&git, &paths, &config, &repo, post);
+                        }
+                    }
                     let kind_chars = resolve_kind_chars(&args, &config);
                     let aliases = config
                         .repo(&repo)
@@ -693,6 +706,8 @@ fn resolve_kind_chars(args: &ListArgs, config: &Config) -> commands::list::KindC
         args.kind_message_char.or(config.kind_message_char()),
         args.kind_key_char.or(config.kind_key_char()),
         args.kind_signed_char.or(config.list.kind_signed_char),
+        args.kind_invalid_signed_char
+            .or(config.list.kind_invalid_signed_char),
         args.user_char.or(config.list.user_char),
     )
 }
