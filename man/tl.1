@@ -399,6 +399,15 @@ The message content. Required.
 Sending fails when the recipient is not followed or publishes no public key.
 Secret keys are never stored in any repository; the recipient imports their
 private key into the repository-owned keyring manually.
+.PP
+.B Warning:
+the ciphertext is committed to the timeline, which is public — anyone who
+clones your timeline can read the encrypted message. The confidentiality of a
+message therefore rests entirely on the strength of the encryption, so choose
+a strong recipient key. Both post-quantum PQP (ML-DSA / ML-KEM) and classic
+OpenPGP (via
+.BR gpg )
+encryption are available; post-quantum is preferred.
 .SS verify
 Verify the signature of a post shown by
 .BR "tl list" ,

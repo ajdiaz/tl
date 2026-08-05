@@ -234,6 +234,13 @@ plaintext in `cache/messages/` inside the tl data directory — outside any
 repository — so `tl list` always shows your sent messages as plaintext and
 never dumps the ciphertext.
 
+> **⚠️ Warning:** the ciphertext is committed to the timeline, which is
+> **public** — anyone who clones your timeline can read the encrypted message.
+> The confidentiality of a message therefore rests **entirely on the strength
+> of the encryption**, so choose a strong recipient key. Both post-quantum
+> PQP (ML-DSA / ML-KEM) and classic OpenPGP (via `gpg`) encryption are
+> available; post-quantum is preferred.
+
 ### 🛡️ Sign and verify posts
 
 Sign any post with the keypair of the active repository (see 🔐 Manage your

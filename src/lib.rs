@@ -377,6 +377,13 @@
 //! stored in any repository — the recipient imports their private key into the
 //! repository-owned keyring manually (see [`keyring`]).
 //!
+//! **Warning:** the ciphertext is committed to the timeline, which is public —
+//! anyone who clones your timeline can read the encrypted message. The
+//! confidentiality of a message therefore rests entirely on the strength of
+//! the encryption, so choose a strong recipient key. Both post-quantum PQP
+//! (ML-DSA / ML-KEM) and classic OpenPGP (via `gpg`) encryption are available;
+//! post-quantum is preferred.
+//!
 //! ### `reset`
 //!
 //! Discards any dirty files in the active repository's timeline by running
