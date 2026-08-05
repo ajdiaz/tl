@@ -479,6 +479,34 @@ The sequential id of the post to show (from
 Discard any dirty files in the active repository's timeline by running
 .BR "git reset --hard" ,
 resetting the index and working tree to the last commit.
+.SS search
+Find posts whose text matches a pattern, scanning the active repository's
+timeline, every followed timeline and the direct-message branches. By default
+the pattern is a glob (\fB*\fR matches any run of characters, \fB?\fR a single
+character) matching any substring of a post's text; with
+.B \-\-regex
+it is a regular expression instead. Direct messages are matched against their
+plaintext (decrypted, or read back from the internal cache), never against the
+ciphertext committed to the branch; a message whose plaintext is not available
+matches nothing.
+.TP
+.I PATTERN
+The glob (or regular expression with
+.B \-\-regex
+) to match.
+.TP
+.B \-\-regex
+Treat the pattern as a regular expression instead of a glob. The
+.B [search] regex
+config value is used when the flag is absent.
+.PP
+Matches are printed in the same table format as
+.BR "tl list" ,
+with their sequential ids, so a result can be passed to
+.BR "tl show" ,
+.BR "tl reply"
+or
+.BR "tl repost" .
 .SS sync
 Update the active repository's timeline with new messages. First pulls new
 commits from the repository's pull URL, then runs
@@ -594,6 +622,9 @@ kind characters (
 .TP
 .B [repost]
 .BR sign .
+.TP
+.B [search]
+.BR regex .
 .TP
 .B [sign]
 .BR program ", " key ", " gpg_program ", " tool .

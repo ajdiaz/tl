@@ -313,6 +313,31 @@ Runs `git reset --hard` to discard any dirty files and reset the working tree
 and index to the last commit. Handy after a follow leaves the timeline in an
 inconsistent state.
 
+### 🔍 Search your timeline
+
+Find any post whose text matches a pattern, across your own timeline, every
+user you follow, and the direct-message branches. The pattern is a **glob** by
+default (`*` matches any run of characters, `?` a single character), matching
+any substring:
+
+```console
+$ tl search "hello*"
+3.  2026-08-01 15:25:30  @alice  💬  hello world 🌍
+17. 2026-08-05 13:13:28  @test1    ✉  hola desde cache
+```
+
+Pass `--regex` to use a regular expression instead:
+
+```console
+$ tl search --regex "h.llo w.rld"
+```
+
+Results are printed in the same table as `tl list`, so you can feed a result's
+id to `tl show`, `tl reply` or `tl repost`. **Encrypted messages are searched
+by their plaintext** — decrypted or read back from the `cache/messages/`
+cache — never by the ciphertext committed to the branch. A message whose
+plaintext is not available can't match.
+
 ### 🔄 Sync your timeline
 
 ```console
@@ -579,6 +604,7 @@ sections and keys:
 | `[post]`           | `sign`, `regex_mention` |
 | `[reply]`          | `sign` |
 | `[repost]`         | `sign` |
+| `[search]`         | `regex` |
 | `[sign]`           | `program`, `key`, `gpg_program`, `tool` |
 
 `data_dir` (the full data root, equivalent to `--data`) is read first so the

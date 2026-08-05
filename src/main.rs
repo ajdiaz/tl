@@ -99,6 +99,8 @@ enum Command {
     Repost(RepostArgs),
     /// Discard any dirty files in a repository's timeline.
     Reset,
+    /// Find posts matching a glob or regular expression.
+    Search(SearchArgs),
     /// Show the details of a single post.
     Show(ShowArgs),
     /// Update your local timeline with new messages from your remote and the
@@ -368,6 +370,16 @@ struct ShowArgs {
     id: usize,
 }
 
+#[derive(Debug, Args)]
+struct SearchArgs {
+    /// The glob (or regular expression with `--regex`) to match against the
+    /// text of every post, including followed timelines and direct messages.
+    pattern: String,
+    /// Treat the pattern as a regular expression instead of a glob.
+    #[arg(long)]
+    regex: bool,
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
@@ -605,6 +617,13 @@ fn run() -> Result<ExitCode> {
         Command::Reset => {
             let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
             commands::reset::run(&git, &paths, &repo)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Search(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            // CLI --regex wins, then [search] regex, then false (glob).
+            let regex = args.regex || config.search_regex().unwrap_or(false);
+            commands::search::run(&git, &paths, &config, &repo, &args.pattern, regex)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Show(args) => {

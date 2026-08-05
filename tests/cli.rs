@@ -2760,3 +2760,103 @@ fn show_requires_existing_id() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn search_finds_posts_by_glob() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "hello world"]);
+    ok(&data, &config, &["post", "nothing to see"]);
+
+    // A glob matches any substring.
+    let out = ok(&data, &config, &["search", "hello"]);
+    assert!(out.contains("hello world"), "search was:\n{out}");
+    assert!(!out.contains("nothing to see"), "search was:\n{out}");
+
+    // Wildcards match.
+    let out = ok(&data, &config, &["search", "h*l"]);
+    assert!(out.contains("hello world"), "search was:\n{out}");
+}
+
+#[test]
+fn search_supports_regex_flag() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "hello world"]);
+    ok(&data, &config, &["post", "goodbye"]);
+
+    let out = ok(&data, &config, &["search", "--regex", r"hell. wor.d"]);
+    assert!(out.contains("hello world"), "search was:\n{out}");
+    assert!(!out.contains("goodbye"), "search was:\n{out}");
+}
+
+#[test]
+fn search_matches_message_plaintext_not_ciphertext() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+
+    let bob_remote = make_remote_remote(dir.path(), "bob-remote", "hello from bob");
+    std::fs::write(bob_remote.join("PQPKEY"), b"pubkey").expect("write key");
+    git(&bob_remote, &["add", "PQPKEY"]);
+    git(&bob_remote, &["commit", "-m", "publish key"]);
+
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+    ok(
+        &data,
+        &config,
+        &["follow", &bob_remote.to_string_lossy(), "--alias", "bob"],
+    );
+
+    let timeline = default_timeline(&data);
+    let bob_id = std::fs::read_dir(timeline.join("FOLLOW"))
+        .expect("read FOLLOW")
+        .next()
+        .expect("one follow")
+        .expect("entry")
+        .file_name()
+        .into_string()
+        .expect("utf8");
+
+    let fake_bin = fake_pqp_message(dir.path());
+    let cfg_dir = config.parent().unwrap();
+    std::fs::create_dir_all(cfg_dir).expect("mkdir");
+    std::fs::write(
+        &config,
+        format!(
+            "default_repo = \"default\"\n\n[repos.default]\npull_url = \"p\"\npush_url = \"u\"\n\n[repos.default.following]\n{bob_id} = \"{bob}\"\n\n[repos.default.aliases]\n{bob_id} = \"bob\"\n\n[sign]\nprogram = \"{fake}\"\n",
+            bob = bob_remote.to_string_lossy(),
+            fake = fake_bin.display()
+        ),
+    )
+    .expect("write config");
+
+    ok(&data, &config, &["message", &bob_id, "secret hello"]);
+
+    // The expression matches the cached plaintext...
+    let out = ok(&data, &config, &["search", "secret hello"]);
+    assert!(out.contains("secret hello"), "search was:\n{out}");
+
+    // ...but never the base64 ciphertext committed to the branch.
+    let out = ok(&data, &config, &["search", "Q0lQSEVSRUQ="]);
+    assert!(!out.contains("Q0lQSEVSRUQ="), "search was:\n{out}");
+    assert!(!out.contains("secret hello"), "search was:\n{out}");
+}

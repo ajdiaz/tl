@@ -4,7 +4,7 @@ _tl() {
     COMPREPLY=()
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
-    commands="create crypto follow git info list message post reply repost reset show sync verify"
+    commands="create crypto follow git info list message post reply repost reset search show sync verify"
     global_opts="--config --data --repo --no-color --force-color --help --version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
@@ -104,6 +104,14 @@ _tl() {
             case "${cur}" in
                 -*)
                     COMPREPLY=( $(compgen -W "--help" -- "${cur}") )
+                    return 0
+                    ;;
+            esac
+            ;;
+        search)
+            case "${cur}" in
+                -*)
+                    COMPREPLY=( $(compgen -W "--regex --help" -- "${cur}") )
                     return 0
                     ;;
             esac

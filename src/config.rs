@@ -136,6 +136,9 @@ pub struct Config {
     /// Options for the `repost` command.
     #[serde(default)]
     pub repost: Repost,
+    /// Options for the `search` command.
+    #[serde(default)]
+    pub search: Search,
     /// Options for signing posts.
     #[serde(default)]
     pub sign: Sign,
@@ -226,6 +229,16 @@ pub struct Repost {
     /// signer is resolved from `--signer` or the `[sign] key` config value.
     #[serde(default)]
     pub sign: Option<bool>,
+}
+
+/// Options that tune the `search` command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Search {
+    /// Treat the `search` pattern as a regular expression instead of a glob.
+    ///
+    /// The CLI `--regex` flag overrides this value.
+    #[serde(default)]
+    pub regex: Option<bool>,
 }
 
 /// Options that tune the `list` command.
@@ -525,6 +538,16 @@ impl Config {
         self.sign.tool.as_deref()
     }
 
+    /// Whether `tl search` should treat its pattern as a regular expression.
+    ///
+    /// # Returns
+    ///
+    /// `Some(true)`/`Some(false)` when set in the config file, `None`
+    /// otherwise.
+    pub fn search_regex(&self) -> Option<bool> {
+        self.search.regex
+    }
+
     /// The configured parent directory under which `tl` stores its data.
     ///
     /// # Returns
@@ -683,6 +706,7 @@ mod tests {
             "create",
             "reply",
             "repost",
+            "search",
             "program",
             "key",
             "gpg_program",
@@ -739,6 +763,7 @@ mod tests {
         full.post.regex_mention = Some(r"@\w+".into());
         full.reply.sign = Some(true);
         full.repost.sign = Some(true);
+        full.search.regex = Some(true);
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         full.sign.gpg_program = Some("my-gpg".into());
@@ -806,6 +831,8 @@ mod tests {
         assert_eq!(round.post.regex_mention.as_deref(), Some(r"@\w+"));
         assert_eq!(round.reply.sign, Some(true));
         assert_eq!(round.repost.sign, Some(true));
+        assert_eq!(round.search.regex, Some(true));
+        assert_eq!(round.search_regex(), Some(true));
         assert_eq!(round.sign_program(), "pqp");
         assert_eq!(round.sign_key(), Some("a1b2c3d4e5f6a7b8"));
         assert_eq!(round.gpg_program(), "my-gpg");

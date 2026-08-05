@@ -332,6 +332,18 @@ push_url = "git@example.com:alice/timeline.git"
 # sign = true
 
 # ----------------------------------------------------------------------------
+# [search] — options for the `tl search` command
+# ----------------------------------------------------------------------------
+# Options that tune how `tl search` interprets its pattern.
+[search]
+
+# Treat the `tl search` pattern as a regular expression instead of a glob
+# (the default). The CLI `--regex` flag on `tl search` overrides this value.
+#
+# Default: false.
+# regex = true
+
+# ----------------------------------------------------------------------------
 # [sign] — options for signing posts
 # ----------------------------------------------------------------------------
 # Posts can be signed with the external `pqp` post-quantum tool (ML-DSA /

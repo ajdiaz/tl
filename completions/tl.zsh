@@ -14,6 +14,7 @@ _tl() {
         'reply:Reply to a post shown in the timeline'
         'repost:Share a post on your own timeline'
         'reset:Discard dirty files in a repository timeline'
+        'search:Find posts matching a glob or regular expression'
         'show:Show the details of a single post'
         'sync:Update your local timeline with new messages'
         'verify:Verify the signature of a post'
@@ -138,6 +139,12 @@ _tl() {
                 reset)
                     _arguments \
                         '--help[Print help information]'
+                    ;;
+                search)
+                    _arguments \
+                        '--regex[Treat the pattern as a regular expression instead of a glob]' \
+                        '--help[Print help information]' \
+                        '1:pattern:'
                     ;;
                 show)
                     _arguments \

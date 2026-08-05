@@ -18,8 +18,8 @@
 //! ## Commands
 //!
 //! The available commands are `create`, `crypto`, `follow`, `git`, `info`,
-//! `list`, `message`, `post`, `reply`, `repost`, `reset`, `show`, `sync` and
-//! `verify`.
+//! `list`, `message`, `post`, `reply`, `repost`, `reset`, `search`, `show`,
+//! `sync` and `verify`.
 //!
 //! ### `create`
 //!
@@ -397,6 +397,32 @@
 //!
 //! `reset` has no options of its own.
 //!
+//! ### `search`
+//!
+//! Finds posts whose text matches a pattern, scanning the active repository's
+//! timeline, every followed timeline and the direct-message branches. By
+//! default the pattern is a glob — `*` matches any run of characters and `?`
+//! a single character — matching any substring of a post's text; with `--regex`
+//! it is a regular expression instead. Direct messages are matched against
+//! their plaintext (decrypted, or read back from the internal cache), never
+//! against the ciphertext committed to the branch; a message whose plaintext
+//! is not available matches nothing.
+//!
+//! ```text
+//! tl search "hello*"
+//! tl search --regex "h.llo w.rld"
+//! ```
+//!
+//! Options:
+//!
+//! * `<PATTERN>` — the glob (or regular expression with `--regex`) to match.
+//! * `--regex` — treat `<PATTERN>` as a regular expression instead of a glob
+//!   (the `[search] regex` config value is used when the flag is absent).
+//!
+//! Matches are printed in the same table format as `tl list`, with their
+//! sequential ids, so a result can be passed to `tl show`, `tl reply` or
+//! `tl repost`.
+//!
 //! ### `show`
 //!
 //! Prints the details of a single post identified by the sequential id shown by
@@ -477,6 +503,7 @@
 //! * `[post]`: `sign`, `regex_mention`
 //! * `[reply]`: `sign`
 //! * `[repost]`: `sign`
+//! * `[search]`: `regex`
 //! * `[sign]`: `program`, `key`, `gpg_program`, `tool`
 //!
 //! ## Storage layout
