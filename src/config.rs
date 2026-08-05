@@ -282,6 +282,13 @@ pub struct List {
     /// The CLI `--show-orphans` flag, when given, enables this regardless of
     /// the config value.
     pub show_orphans: Option<bool>,
+    /// Draw a horizontal line between posts already printed by `tl list` and
+    /// new ones (tracked per repository in a `seen.txt` state file).
+    ///
+    /// The CLI `--no-new-posts-line` flag, when given, disables this
+    /// regardless of the config value. Defaults to `true`.
+    #[serde(default)]
+    pub new_posts_line: Option<bool>,
     /// Character used to render posts in the table.
     ///
     /// The CLI `--kind-post-char` flag overrides this value.
@@ -700,6 +707,7 @@ mod tests {
             "format",
             "fields",
             "show_orphans",
+            "new_posts_line",
             "kind_post_char",
             "kind_follow_char",
             "kind_reply_char",
@@ -755,6 +763,7 @@ mod tests {
         full.list.format = Some("json".into());
         full.list.fields = Some("id,message".into());
         full.list.show_orphans = Some(true);
+        full.list.new_posts_line = Some(false);
         full.list.kind_post_char = Some('P');
         full.list.kind_follow_char = Some('F');
         full.list.kind_reply_char = Some('R');
@@ -812,6 +821,7 @@ mod tests {
         assert_eq!(round.list.format.as_deref(), Some("json"));
         assert_eq!(round.list.fields.as_deref(), Some("id,message"));
         assert_eq!(round.list.show_orphans, Some(true));
+        assert_eq!(round.list.new_posts_line, Some(false));
         assert_eq!(round.list.kind_post_char, Some('P'));
         assert_eq!(round.list.kind_follow_char, Some('F'));
         assert_eq!(round.list.kind_reply_char, Some('R'));

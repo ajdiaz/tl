@@ -856,6 +856,49 @@ pub fn render_table(
         .collect()
 }
 
+/// The horizontal separator drawn between posts already printed by `tl list`
+/// and new ones. It is sized to a reasonable fixed width.
+///
+/// # Returns
+///
+/// The separator line.
+pub fn new_posts_separator() -> String {
+    "─".repeat(30)
+}
+
+/// The display index (into `posts`) at which to draw the new-posts separator,
+/// if any.
+///
+/// New posts are those `tl list` has not printed before. In the default
+/// oldest-first order the newest posts sit at the end, so the line goes before
+/// the first new post; with `--reverse` they sit at the top, so the line goes
+/// after the last new post. Returns `None` when there is nothing to separate —
+/// every post is new (the very first run) or none are.
+///
+/// # Arguments
+///
+/// * `posts` — the posts in display order.
+/// * `seen` — the per-repository set of already-printed message ids.
+/// * `reverse` — whether the list is printed newest-first.
+///
+/// # Returns
+///
+/// The row index where the separator should be inserted, or `None`.
+pub fn new_posts_boundary(
+    posts: &[Post],
+    seen: &crate::seen::Seen,
+    reverse: bool,
+) -> Option<usize> {
+    let first_new = posts.iter().position(|p| seen.is_new(&p.message_id()));
+    let last_new = posts.iter().rposition(|p| seen.is_new(&p.message_id()));
+    match (first_new, last_new) {
+        (Some(first), Some(last)) if posts.len() > 1 && (first != 0 || last != posts.len() - 1) => {
+            Some(if reverse { last + 1 } else { first })
+        }
+        _ => None,
+    }
+}
+
 /// A post serialized as JSON for the `--format json` output.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct JsonPost {
@@ -1552,6 +1595,89 @@ mod tests {
         let parent_id = crate::git::message_id(url, parent);
         let subject = format!("{}{parent_id} {text}", crate::git::REPLY_PREFIX);
         post(day, hash, url, &subject)
+    }
+
+    fn seen_with(paths: &Paths, repo: &str, ids: &[&str]) -> crate::seen::Seen {
+        let mut seen = crate::seen::Seen::load(paths, repo).expect("load");
+        for id in ids {
+            seen.mark(id);
+        }
+        seen
+    }
+
+    #[test]
+    fn new_posts_boundary_separates_old_from_new_oldest_first() {
+        let dir = tempdir().expect("tempdir");
+        let paths = Paths::resolve(
+            Some(&dir.path().join("data")),
+            Some(&dir.path().join("cfg").join("tl.toml")),
+        )
+        .expect("paths");
+        let url = "https://example.com/a.git";
+        let old1 = post("01", "old1", url, "seen before");
+        let old2 = post("02", "old2", url, "seen before too");
+        let new1 = post("03", "new1", url, "brand new");
+        let seen = seen_with(
+            &paths,
+            "main",
+            &[
+                &crate::git::message_id(url, "old1"),
+                &crate::git::message_id(url, "old2"),
+            ],
+        );
+        let posts = vec![old1, old2, new1];
+        // New posts sit at the bottom (oldest-first): the line goes before them.
+        assert_eq!(new_posts_boundary(&posts, &seen, false), Some(2));
+        // With --reverse the display is newest-first, so the new post is at the
+        // top and the line goes after it.
+        let reversed = vec![
+            post("03", "new1", url, "brand new"),
+            post("02", "old2", url, "seen before too"),
+            post("01", "old1", url, "seen before"),
+        ];
+        assert_eq!(new_posts_boundary(&reversed, &seen, true), Some(1));
+    }
+
+    #[test]
+    fn new_posts_boundary_none_when_all_seen_or_all_new() {
+        let dir = tempdir().expect("tempdir");
+        let paths = Paths::resolve(
+            Some(&dir.path().join("data")),
+            Some(&dir.path().join("cfg").join("tl.toml")),
+        )
+        .expect("paths");
+        let url = "https://example.com/a.git";
+        let seen_all = seen_with(&paths, "main", &[&crate::git::message_id(url, "old1")]);
+        let all_old = vec![post("01", "old1", url, "seen")];
+        assert_eq!(new_posts_boundary(&all_old, &seen_all, false), None);
+        assert_eq!(new_posts_boundary(&all_old, &seen_all, true), None);
+
+        // First run: nothing was printed before, so every post is new — there
+        // is no old/new split to draw yet.
+        let nothing = seen_with(&paths, "main", &[]);
+        let all_new = vec![post("01", "old1", url, "new")];
+        assert_eq!(new_posts_boundary(&all_new, &nothing, false), None);
+        assert_eq!(new_posts_boundary(&all_new, &nothing, true), None);
+    }
+
+    #[test]
+    fn new_posts_boundary_empty_list() {
+        let dir = tempdir().expect("tempdir");
+        let paths = Paths::resolve(
+            Some(&dir.path().join("data")),
+            Some(&dir.path().join("cfg").join("tl.toml")),
+        )
+        .expect("paths");
+        let seen = seen_with(&paths, "main", &[]);
+        assert_eq!(new_posts_boundary(&[], &seen, false), None);
+        assert_eq!(new_posts_boundary(&[], &seen, true), None);
+    }
+
+    #[test]
+    fn new_posts_separator_is_a_horizontal_line() {
+        let line = new_posts_separator();
+        assert_eq!(line.chars().count(), 30);
+        assert!(line.chars().all(|c| c == '─'));
     }
 
     #[test]

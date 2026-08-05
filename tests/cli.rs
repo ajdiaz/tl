@@ -1162,6 +1162,135 @@ fn list_fields_select_columns() {
 }
 
 #[test]
+fn list_draws_line_between_seen_and_new_posts() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "https://me.git", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "first post"]);
+    // First run: nothing was printed before, so there is no split to draw.
+    let first = ok(&data, &config, &["list"]);
+    assert!(first.contains("first post"), "first:\n{first}");
+    let line = tl::commands::list::new_posts_separator();
+    assert!(
+        !first.contains(&line),
+        "first run must not draw a line:\n{first}"
+    );
+
+    // A brand-new post shows up below a separator separating it from the posts
+    // printed on the previous run.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    ok(&data, &config, &["post", "second post"]);
+    let second = ok(&data, &config, &["list"]);
+    assert!(
+        second.contains(&line),
+        "second run must draw the separator:\n{second}"
+    );
+    assert!(
+        second.find("first post").unwrap() < second.find(&line).unwrap()
+            && second.find(&line).unwrap() < second.find("second post").unwrap(),
+        "separator must sit between old and new posts:\n{second}"
+    );
+}
+
+#[test]
+fn list_reverse_draws_line_after_new_posts() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "https://me.git", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "first post"]);
+    ok(&data, &config, &["list"]);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    ok(&data, &config, &["post", "second post"]);
+
+    // Newest first: the new post sits at the top and the line goes after it.
+    let line = tl::commands::list::new_posts_separator();
+    let out = ok(&data, &config, &["list", "--reverse"]);
+    assert!(
+        out.find("second post").unwrap() < out.find(&line).unwrap()
+            && out.find(&line).unwrap() < out.find("first post").unwrap(),
+        "reverse:\n{out}"
+    );
+}
+
+#[test]
+fn list_no_new_posts_line_disables_the_separator() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "https://me.git", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "first post"]);
+    ok(&data, &config, &["list"]);
+    ok(&data, &config, &["post", "second post"]);
+
+    let line = tl::commands::list::new_posts_separator();
+    let seen_file = data.join("state").join("seen-default.txt");
+    let seen_before = std::fs::read_to_string(&seen_file).expect("seen state written by list");
+    let out = ok(&data, &config, &["list", "--no-new-posts-line"]);
+    assert!(out.contains("second post"), "out:\n{out}");
+    assert!(!out.contains(&line), "flag must suppress the line:\n{out}");
+    // The feature is fully off: the flagged run must not have updated the state,
+    // so "second post" stays unseen.
+    let seen_after = std::fs::read_to_string(&seen_file).expect("seen state");
+    assert_eq!(seen_after, seen_before, "flagged run must not touch seen state");
+}
+
+#[test]
+fn list_seen_state_is_per_repository() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "https://me.git", "--push-url", "u"],
+    );
+    ok(&data, &config, &["post", "first post"]);
+    ok(&data, &config, &["list"]);
+
+    // The `work` repository keeps its own seen state: its first post is new.
+    ok(
+        &data,
+        &config,
+        &[
+            "create",
+            "--repo",
+            "work",
+            "--pull-url",
+            "p2",
+            "--push-url",
+            "u",
+        ],
+    );
+    ok(&data, &config, &["--repo", "work", "post", "work post"]);
+    let line = tl::commands::list::new_posts_separator();
+    let first = ok(&data, &config, &["list", "--repo", "work"]);
+    assert!(!first.contains(&line), "first run of work:\n{first}");
+
+    // A second work post is then separated from the one already printed.
+    ok(
+        &data,
+        &config,
+        &["--repo", "work", "post", "second work post"],
+    );
+    let second = ok(&data, &config, &["list", "--repo", "work"]);
+    assert!(second.contains(&line), "second run of work:\n{second}");
+}
+
+#[test]
 fn list_color_flags_control_ansi() {
     let dir = TempDir::new().expect("tempdir");
     let data = dir.path().join("data");

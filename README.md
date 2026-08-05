@@ -451,6 +451,22 @@ character, e.g. `✗💬`, and the kind name becomes `post+signed+invalid` (and 
 on). Validity is checked like `tl verify`, importing the author's key when
 needed. Run `tl verify <ID>` for details.
 
+**New posts are separated from the ones you've already seen**: `tl list`
+remembers what it has printed, per repository, in a `seen.txt` state file under
+the data directory (`<data>/state/seen-<repo>.txt`, one message id per line) —
+so `tl list --repo <name>` keeps each repository's state separate. Posts that
+were never printed before show up below a horizontal line; in the default
+oldest-first order the line sits before the new posts, and with `--reverse`
+after them. The very first run marks everything as seen and draws no line.
+Disable it with `--no-new-posts-line` or `[list] new_posts_line = false`.
+
+```console
+$ tl list
+1.  2026-08-05 09:00:00  alice  💬  some older post
+──────────────────────────────
+2.  2026-08-05 18:54:11  alice  💬  brand new post
+```
+
 Every message carries a **type**, inferred from the commit that carries it:
 a `follow <url>` commit is a `follow`, a `reply <id> <text>` commit is a
 `reply`, a `repost <id> <text>` commit is a `repost`, a
@@ -515,6 +531,7 @@ Options:
 | `--color-mention <SPEC>` | Color used to highlight user mentions in the message column (default `bright_magenta`). |
 | `--regex-mention <RE>` | Regex used to match user mentions in the message column (default `@\w+`); matches are rewritten to the followed user's alias when known. |
 | `--reply-indent <N>`     | Spaces to indent each reply nesting level (default 2).   |
+| `--no-new-posts-line`    | Do not draw the line separating posts already printed by `tl list` from new ones, and do not track what has been printed. Overrides the config value. |
 
 Table colors are only emitted when stdout is a terminal. Override with
 `--force-color` (always) or `--no-color` (never):

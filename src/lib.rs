@@ -208,6 +208,19 @@
 //! `✗💬`), so the kind is never lost. Validity is checked with the same
 //! verification as `tl verify`; an author key that is not available locally is
 //! imported automatically.
+//!
+//! Posts that `tl list` has not printed before are **new posts**, and a
+//! horizontal line is drawn in the table separating them from the posts already
+//! seen on previous runs. What has been printed is tracked per repository in a
+//! `seen.txt` state file under the data directory (`<data>/state/seen-<repo>.txt`,
+//! one message id per line, see [`seen`]), so each repository keeps its own
+//! state and `tl list --repo <name>` never mixes repos. The very first run has
+//! no split (everything is new) and marks the printed posts as seen. In the
+//! default oldest-first order the line sits before the new posts; with
+//! `--reverse` it sits after them. The `--no-new-posts-line` flag (or the
+//! `[list] new_posts_line = false` config value) disables both the line and the
+//! seen-state tracking.
+//!
 //! * `--color-<field> <SPEC>` — the color of a table column, as
 //!   `foreground,background,modifier` (e.g. `red,yellow,bold` or
 //!   `196,238,underline`). Colors may be named or a 256-color index; modifiers
@@ -510,9 +523,9 @@
 //!   per repository
 //! * `[create]`: `pull_url`, `push_url`
 //! * `[list]`: `limit`, `no_follow`, `reverse`, `format`, `fields`,
-//!   `date_format`, `show_orphans`, kind chars (including `kind_message_char`
-//!   and `kind_key_char`), `user_char`, per-field `colors`, `color`,
-//!   `color_signed_char`, `reply_indent`, `color_message_url`,
+//!   `date_format`, `show_orphans`, `new_posts_line`, kind chars (including
+//!   `kind_message_char` and `kind_key_char`), `user_char`, per-field `colors`,
+//!   `color`, `color_signed_char`, `reply_indent`, `color_message_url`,
 //!   `regex_message_url`, `color_mention`, `regex_mention`
 //! * `[post]`: `sign`, `regex_mention`
 //! * `[reply]`: `sign`
@@ -587,5 +600,6 @@ pub mod git;
 pub mod ids;
 pub mod keyring;
 pub mod paths;
+pub mod seen;
 pub mod sign;
 pub(crate) mod util;

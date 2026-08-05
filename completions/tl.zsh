@@ -80,6 +80,7 @@ _tl() {
                         '--kind-invalid-signed-char[Character used to render signed messages with an invalid signature]:char:' \
                         '--user-char[Character prefixed to the user name/id in the user column]:char:' \
                         '--reply-indent[Spaces to indent each reply nesting level]:N:' \
+                        '--no-new-posts-line[Do not draw the line separating new posts from already-seen ones]' \
                         '--color-id[Color of the id column]:spec:' \
                         '--color-date[Color of the date column]:spec:' \
                         '--color-user[Color of the user column]:spec:' \

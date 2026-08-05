@@ -163,6 +163,14 @@ push_url = "git@example.com:alice/timeline.git"
 # Default: false.
 # show_orphans = false
 
+# Draw a horizontal line in the `tl list` table between posts already printed
+# before and new ones (tracked per repository in a `seen.txt` state file under
+# the data directory). The `--no-new-posts-line` flag on the command line
+# disables this regardless of the config value.
+#
+# Default: true.
+# new_posts_line = true
+
 # Single Unicode character used to render posts in the `tl list` table.
 # The `--kind-post-char` flag overrides this value.
 #

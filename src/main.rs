@@ -46,6 +46,7 @@ use tl::commands;
 use tl::config::Config;
 use tl::git::SystemGit;
 use tl::paths::Paths;
+use tl::seen::Seen;
 
 /// tl — a social network built on top of git.
 #[derive(Debug, Parser)]
@@ -256,6 +257,11 @@ struct ListArgs {
     /// Number of spaces to indent each reply nesting level.
     #[arg(long)]
     reply_indent: Option<usize>,
+    /// Do not draw the horizontal line that separates posts already printed by
+    /// `tl list` from new ones. Overrides `list.new_posts_line` in the config
+    /// file.
+    #[arg(long)]
+    no_new_posts_line: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -525,15 +531,39 @@ fn run() -> Result<ExitCode> {
                         .unwrap_or_default();
                     let colors =
                         resolve_table_colors(&args, &config, no_color, force_color, &aliases)?;
-                    for row in commands::list::render_table(
+                    // New posts are the ones `tl list` has not printed before,
+                    // tracked per repository in a `seen.txt` state file. A
+                    // horizontal line separates them from already-seen posts;
+                    // this run's posts are then recorded as seen.
+                    let show_line =
+                        !args.no_new_posts_line && config.list.new_posts_line.unwrap_or(true);
+                    let seen = if show_line {
+                        Some(Seen::load(&paths, &repo)?)
+                    } else {
+                        None
+                    };
+                    let mut rows = commands::list::render_table(
                         &posts,
                         &date_format,
                         &kind_chars,
                         &colors,
                         &fields,
                         reply_indent,
-                    ) {
+                    );
+                    if let (Some(seen), true) = (seen.as_ref(), show_line) {
+                        if let Some(idx) = commands::list::new_posts_boundary(&posts, seen, reverse)
+                        {
+                            rows.insert(idx, commands::list::new_posts_separator());
+                        }
+                    }
+                    for row in rows {
                         println!("{row}");
+                    }
+                    if let Some(mut seen) = seen {
+                        for post in &posts {
+                            seen.mark(&post.message_id());
+                        }
+                        seen.save(&paths)?;
                     }
                 }
                 ListFormat::Json => {

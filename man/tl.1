@@ -226,6 +226,30 @@ unverifiable one (e.g.
 .BI "\-\-reply\-indent " N
 Spaces used to indent each reply nesting level in the table (default 2).
 .TP
+.B \-\-no\-new\-posts\-line
+Do not draw the horizontal line that separates posts already printed by
+.B tl list
+from new ones, and do not track what has been printed. Overrides the
+.B [list] new_posts_line
+value from the configuration file.
+.PP
+Posts that
+.B tl list
+has not printed before are new posts. What has been printed is tracked per
+repository in a
+.B seen.txt
+state file under the data directory
+.RB ( <data>/state/seen\-<repo>.txt ,
+one message id per line), so
+.B tl list
+.B \-\-repo
+.I name
+keeps each repository's state separate. A horizontal line is drawn in the
+table separating the new posts from the already-seen ones: in the default
+oldest-first order it sits before the new posts, and with
+.B \-\-reverse
+after them. The very first run marks everything as seen and draws no line.
+.TP
 .BI "\-\-color\-" FIELD " " SPEC
 Color of a table column, as
 .B foreground,background,modifier
@@ -631,7 +655,7 @@ One section per repository:
 .TP
 .B [list]
 .BR limit ", " no_follow ", " reverse ", " format ", " fields ", "
-.BR date_format ", " show_orphans ,
+.BR date_format ", " show_orphans ", " new_posts_line ,
 kind characters (
 .BR kind_post_char ", " kind_follow_char ", " kind_reply_char ", "
 .BR kind_repost_char ", " kind_message_char ", " kind_key_char ", "
