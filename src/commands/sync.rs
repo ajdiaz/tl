@@ -357,6 +357,19 @@ mod tests {
             ) -> Result<(), crate::git::GitError> {
                 Ok(())
             }
+            fn clone_repo(
+                &self,
+                _u: &str,
+                _d: &std::path::Path,
+            ) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
+            fn last_commit_date(
+                &self,
+                _d: &std::path::Path,
+            ) -> Result<Option<String>, crate::git::GitError> {
+                Ok(None)
+            }
         }
 
         let dir = tempdir().expect("tempdir");

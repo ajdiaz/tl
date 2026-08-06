@@ -96,6 +96,27 @@ id) together with their URL — not the literal word `follow`.
 $ tl follow https://example.com/carol.git --repo work   # follow in another repo
 ```
 
+### 🧭 Discover people to follow
+
+Follows are public: every timeline records who it follows in its `.gitmodules`.
+`tl discover` walks that graph — the users you follow (distance 1), the users
+*they* follow (distance 2), and so on — and lists every repository it finds
+with its URL, the last time it was updated, and its distance from you:
+
+```console
+$ tl discover
+URL                          LAST UPDATED         DIST
+https://example.com/bob.git  2026-08-05 18:20:11  1
+https://example.com/carol.git 2026-07-30 09:04:42  2
+```
+
+The whole tree is traversed by default. Bound it with `--depth <N>` (1 is a
+direct follow, 2 a follow of a follow, …) and cap the output with `--limit <N>`.
+Repositories you already follow are read from their checked-out submodule;
+repositories deeper in the tree are fetched with a shallow clone into a
+temporary directory that is removed afterwards. Each repository is visited
+once, so follow cycles never loop.
+
 ### 🔐 Manage your keys
 
 Give your repository an asymmetric keypair — the public key is what friends

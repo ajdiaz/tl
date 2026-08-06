@@ -19,6 +19,8 @@
 #   [post]                options for the `tl post` command
 #   [reply]               options for the `tl reply` command
 #   [repost]              options for the `tl repost` command
+#   [search]              options for the `tl search` command
+#   [discover]            options for the `tl discover` command
 #   [sign]                options for signing posts
 #
 # Repositories and their following/aliases entries are maintained automatically
@@ -357,6 +359,25 @@ push_url = "git@example.com:alice/timeline.git"
 #
 # Default: false.
 # regex = true
+
+# ----------------------------------------------------------------------------
+# [discover] — options for the `tl discover` command
+# ----------------------------------------------------------------------------
+# Options that tune how `tl discover` walks the follow graph.
+[discover]
+
+# Maximum distance (follow level) to traverse. Distance 1 is a user you
+# follow directly, distance 2 a user they follow, and so on. When unset the
+# whole follow tree is walked. The CLI `--depth` flag overrides this value.
+#
+# Default: unset (walk the whole tree).
+# depth = 3
+
+# Maximum number of repositories to print. The CLI `--limit` flag overrides
+# this value.
+#
+# Default: unset (print everything found).
+# limit = 20
 
 # ----------------------------------------------------------------------------
 # [sign] — options for signing posts

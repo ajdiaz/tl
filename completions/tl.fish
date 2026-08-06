@@ -15,6 +15,10 @@ complete -c tl -n '__fish_seen_subcommand_from crypto' -l pqp -d 'Use the post-q
 complete -c tl -n '__fish_seen_subcommand_from crypto' -l gpg -d 'Use the classic OpenPGP gpg key format'
 complete -c tl -n '__fish_seen_subcommand_from crypto' -l generate -d 'Generate a new keypair and publish the public key'
 
+complete -c tl -n '__fish_seen_subcommand_from discover' -l depth -r -d 'Maximum distance (follow level) to traverse'
+complete -c tl -n '__fish_seen_subcommand_from discover' -l limit -r -d 'Maximum number of repositories to print'
+complete -c tl -n '__fish_seen_subcommand_from discover' -l help -d 'Print help information'
+
 complete -c tl -n '__fish_seen_subcommand_from follow' -l alias -r -d 'Optional local alias for the followed user'
 
 complete -c tl -n '__fish_seen_subcommand_from post' -l attach -r -d 'File to attach to the post'

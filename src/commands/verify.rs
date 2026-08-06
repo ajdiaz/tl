@@ -489,6 +489,12 @@ mod tests {
         fn remote_has_head(&self, _u: &str) -> Result<bool, crate::git::GitError> {
             Ok(true)
         }
+        fn clone_repo(&self, _u: &str, _d: &Path) -> Result<(), crate::git::GitError> {
+            Ok(())
+        }
+        fn last_commit_date(&self, _d: &Path) -> Result<Option<String>, crate::git::GitError> {
+            Ok(None)
+        }
     }
 
     /// Write an executable fake `pqp`/`gpg` binary that records its arguments

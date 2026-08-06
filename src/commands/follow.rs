@@ -337,6 +337,19 @@ mod tests {
             fn remote_has_head(&self, _u: &str) -> Result<bool, crate::git::GitError> {
                 Ok(true)
             }
+            fn clone_repo(
+                &self,
+                _u: &str,
+                _d: &std::path::Path,
+            ) -> Result<(), crate::git::GitError> {
+                Ok(())
+            }
+            fn last_commit_date(
+                &self,
+                _d: &std::path::Path,
+            ) -> Result<Option<String>, crate::git::GitError> {
+                Ok(None)
+            }
         }
 
         let dir = tempdir().expect("tempdir");

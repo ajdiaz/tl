@@ -1245,7 +1245,10 @@ fn list_no_new_posts_line_disables_the_separator() {
     // The feature is fully off: the flagged run must not have updated the state,
     // so "second post" stays unseen.
     let seen_after = std::fs::read_to_string(&seen_file).expect("seen state");
-    assert_eq!(seen_after, seen_before, "flagged run must not touch seen state");
+    assert_eq!(
+        seen_after, seen_before,
+        "flagged run must not touch seen state"
+    );
 }
 
 #[test]
@@ -3237,4 +3240,111 @@ fn follow_post_shows_alias_and_url_not_the_word_follow() {
         "list was:\n{out}"
     );
     assert!(!out.contains("follow "), "list was:\n{out}");
+}
+
+/// Create a repo that records a follow of `followed` in its `.gitmodules`.
+fn repo_following(dir: &Path, name: &str, followed: &Path) -> PathBuf {
+    let repo = make_remote_remote(dir, name, &format!("{name}'s first post"));
+    let id = tl::ids::user_id(&followed.to_string_lossy());
+    std::fs::create_dir_all(repo.join("FOLLOW").join(&id)).expect("mkdir FOLLOW");
+    let gitmodules = format!(
+        "[submodule \"{id}\"]\n\tpath = FOLLOW/{id}\n\turl = {}\n",
+        followed.display()
+    );
+    std::fs::write(repo.join(".gitmodules"), gitmodules).expect("write .gitmodules");
+    git(&repo, &["add", ".gitmodules"]);
+    git(&repo, &["commit", "-m", &format!("follow {name}")]);
+    repo
+}
+
+#[test]
+fn discover_walks_the_follow_tree() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    // bob follows carol: a two-level tree rooted at the local repo.
+    let carol = make_remote_remote(dir.path(), "carol", "carol's first post");
+    let bob = repo_following(dir.path(), "bob", &carol);
+    ok(
+        &data,
+        &config,
+        &["follow", &bob.to_string_lossy(), "--alias", "bob"],
+    );
+
+    // discover lists bob (distance 1) then carol (distance 2), with their
+    // last update dates.
+    let out = ok(&data, &config, &["discover"]);
+    assert!(out.contains("URL"), "header missing:\n{out}");
+    let bob_url = bob.to_string_lossy();
+    let carol_url = carol.to_string_lossy();
+    assert!(out.contains(&*bob_url), "bob missing:\n{out}");
+    assert!(out.contains(&*carol_url), "carol missing:\n{out}");
+    assert!(
+        out.find(&*bob_url).unwrap() < out.find(&*carol_url).unwrap(),
+        "distance ordering:\n{out}"
+    );
+}
+
+#[test]
+fn discover_depth_and_limit_bound_the_output() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    let carol = make_remote_remote(dir.path(), "carol", "carol's first post");
+    let bob = repo_following(dir.path(), "bob", &carol);
+    ok(&data, &config, &["follow", &bob.to_string_lossy()]);
+
+    let bob_url = bob.to_string_lossy();
+    let carol_url = carol.to_string_lossy();
+
+    // --depth 1 stops at direct follows: carol is not reached.
+    let shallow = ok(&data, &config, &["discover", "--depth", "1"]);
+    assert!(shallow.contains(&*bob_url), "shallow:\n{shallow}");
+    assert!(!shallow.contains(&*carol_url), "shallow:\n{shallow}");
+
+    // --limit 1 prints only the first (nearest) candidate.
+    let limited = ok(&data, &config, &["discover", "--limit", "1"]);
+    assert!(limited.contains(&*bob_url), "limited:\n{limited}");
+    assert!(!limited.contains(&*carol_url), "limited:\n{limited}");
+}
+
+#[test]
+fn discover_reports_unreachable_repos_with_unknown_update() {
+    let dir = TempDir::new().expect("tempdir");
+    let data = dir.path().join("data");
+    let config = dir.path().join("config").join("tl.toml");
+    ok(
+        &data,
+        &config,
+        &["create", "--pull-url", "p", "--push-url", "u"],
+    );
+
+    // bob follows a repository that does not exist locally: it is still
+    // listed as a candidate, but its last update is unknown ("-").
+    let missing = dir.path().join("missing");
+    let bob = repo_following(dir.path(), "bob", &missing);
+    ok(&data, &config, &["follow", &bob.to_string_lossy()]);
+
+    let out = ok(&data, &config, &["discover"]);
+    assert!(
+        out.contains(&bob.to_string_lossy().into_owned()),
+        "out:\n{out}"
+    );
+    assert!(
+        out.contains(&missing.to_string_lossy().into_owned()),
+        "out:\n{out}"
+    );
+    assert!(out.contains("  -  "), "unknown date marker:\n{out}");
 }

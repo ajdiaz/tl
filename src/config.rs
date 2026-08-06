@@ -139,6 +139,9 @@ pub struct Config {
     /// Options for the `search` command.
     #[serde(default)]
     pub search: Search,
+    /// Options for the `discover` command.
+    #[serde(default)]
+    pub discover: Discover,
     /// Options for signing posts.
     #[serde(default)]
     pub sign: Sign,
@@ -239,6 +242,22 @@ pub struct Search {
     /// The CLI `--regex` flag overrides this value.
     #[serde(default)]
     pub regex: Option<bool>,
+}
+
+/// Options that tune the `discover` command.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Discover {
+    /// Maximum distance (follow level) to traverse. `None` walks the whole
+    /// follow tree.
+    ///
+    /// The CLI `--depth` flag overrides this value.
+    #[serde(default)]
+    pub depth: Option<usize>,
+    /// Maximum number of repositories to print.
+    ///
+    /// The CLI `--limit` flag overrides this value.
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
 /// Options that tune the `list` command.
@@ -731,6 +750,9 @@ mod tests {
             "reply",
             "repost",
             "search",
+            "discover",
+            "depth",
+            "limit",
             "program",
             "key",
             "gpg_program",
@@ -790,6 +812,8 @@ mod tests {
         full.reply.sign = Some(true);
         full.repost.sign = Some(true);
         full.search.regex = Some(true);
+        full.discover.depth = Some(3);
+        full.discover.limit = Some(20);
         full.sign.program = Some("pqp".into());
         full.sign.key = Some("a1b2c3d4e5f6a7b8".into());
         full.sign.gpg_program = Some("my-gpg".into());
@@ -860,6 +884,8 @@ mod tests {
         assert_eq!(round.post.regex_mention.as_deref(), Some(r"@\w+"));
         assert_eq!(round.reply.sign, Some(true));
         assert_eq!(round.repost.sign, Some(true));
+        assert_eq!(round.discover.depth, Some(3));
+        assert_eq!(round.discover.limit, Some(20));
         assert_eq!(round.search.regex, Some(true));
         assert_eq!(round.search_regex(), Some(true));
         assert_eq!(round.sign_program(), "pqp");

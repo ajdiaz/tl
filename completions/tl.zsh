@@ -5,6 +5,7 @@ _tl() {
     commands=(
         'create:Create a user timeline repository'
         'crypto:Generate or inspect keys for a repository'
+        'discover:Walk the follow graph and list candidate repositories'
         'follow:Follow another user timeline'
         'git:Run raw git commands in the repository timeline'
         'info:Show details about a repository timeline'
@@ -48,6 +49,12 @@ _tl() {
                         '--pqp[Use the post-quantum pqp key format]' \
                         '--gpg[Use the classic OpenPGP gpg key format]' \
                         '--generate[Generate a new keypair and publish the public key]' \
+                        '--help[Print help information]'
+                    ;;
+                discover)
+                    _arguments \
+                        '--depth[Maximum distance (follow level) to traverse]:N:' \
+                        '--limit[Maximum number of repositories to print]:N:' \
                         '--help[Print help information]'
                     ;;
                 follow)

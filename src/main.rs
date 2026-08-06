@@ -10,6 +10,9 @@
 //!   a user timeline repository (the first one created becomes the default).
 //! * `tl crypto --pqp|--gpg [--generate]` — generate or inspect keys for the
 //!   active repository.
+//! * `tl discover [--depth <N>] [--limit <N>]` — walk the follow graph of the
+//!   active repository (follows of follows, and so on) and print candidate
+//!   repositories to follow with their URL, last update and distance.
 //! * `tl follow <URL> [--alias <NAME>]` — follow another user's timeline.
 //! * `tl git <ARGS>...` — run raw `git` commands in the active repository's
 //!   timeline, propagating the exit code.
@@ -82,6 +85,8 @@ enum Command {
     Create(CreateArgs),
     /// Generate or inspect keys for the active repository.
     Crypto(CryptoArgs),
+    /// Traverse the follow graph and list candidate repositories to follow.
+    Discover(DiscoverArgs),
     /// Follow another user's timeline.
     Follow(FollowArgs),
     /// Run raw git commands in the active repository's timeline.
@@ -394,6 +399,19 @@ struct SearchArgs {
     regex: bool,
 }
 
+#[derive(Debug, Args)]
+struct DiscoverArgs {
+    /// Maximum distance (follow level) to traverse: 1 is a direct follow, 2 a
+    /// follow of a follow, and so on. The default walks the whole follow tree.
+    /// Overrides `discover.depth` in the config file.
+    #[arg(long)]
+    depth: Option<usize>,
+    /// Maximum number of repositories to print.
+    /// Overrides `discover.limit` in the config file.
+    #[arg(long)]
+    limit: Option<usize>,
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
@@ -679,6 +697,22 @@ fn run() -> Result<ExitCode> {
             // CLI --regex wins, then [search] regex, then false (glob).
             let regex = args.regex || config.search_regex().unwrap_or(false);
             commands::search::run(&git, &paths, &config, &repo, &args.pattern, regex)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Discover(args) => {
+            let repo = resolve_active_repo(cli.repo.as_deref(), &config)?;
+            // CLI > config > default for both options.
+            let depth = args.depth.or(config.discover.depth);
+            let limit = args.limit.or(config.discover.limit);
+            let found = commands::discover::discover(&git, &paths, &config, &repo, depth)?;
+            let found: Vec<_> = match limit {
+                Some(n) => found.into_iter().take(n).collect(),
+                None => found,
+            };
+            let rows = commands::discover::render(&found, commands::list::DEFAULT_DATE_FORMAT);
+            for row in rows {
+                println!("{row}");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Show(args) => {

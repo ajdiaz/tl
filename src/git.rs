@@ -19,6 +19,10 @@
 //! * `git submodule update --init --remote` — fetch new posts from followed
 //!   users.
 //! * `git ls-remote` — detect remotes with no commits yet.
+//! * `git clone --depth 1` — shallow-clone a candidate repository so `discover`
+//!   can read its `.gitmodules` and last update.
+//! * `git log -1 --format=%aI HEAD` — report the last update of a discovered
+//!   repository.
 //! * `git write-tree` / `git commit-tree` / `git cat-file commit` /
 //!   `git hash-object -t commit` / `git update-ref` — build a signed commit
 //!   object by hand so a post's signature is embedded as a `gpgsig` header.
@@ -609,6 +613,20 @@ pub trait Git {
     /// Check whether `url` points to a repository that has at least one commit
     /// (a resolvable `HEAD`).
     fn remote_has_head(&self, url: &str) -> Result<bool, GitError>;
+
+    /// Clone a repository at `url` into `dir`, one commit deep (shallow).
+    ///
+    /// Used by `discover` to inspect a candidate repository's `.gitmodules`
+    /// and last update without checking it out as a submodule. Any existing
+    /// content at `dir` is removed first. Local file URLs work offline thanks
+    /// to the `protocol.file.allow` override.
+    fn clone_repo(&self, url: &str, dir: &Path) -> Result<(), GitError>;
+
+    /// The author date (`%aI`) of the newest commit reachable from `HEAD`, or
+    /// `None` when the repository has no commits yet.
+    ///
+    /// Used by `discover` to report the last update of a candidate repository.
+    fn last_commit_date(&self, dir: &Path) -> Result<Option<String>, GitError>;
 }
 
 /// Real git backend that shells out to the `git` binary.
@@ -920,6 +938,44 @@ impl Git for SystemGit {
         let out = self.stdout(Path::new("."), &["ls-remote", url, "HEAD"])?;
         Ok(!out.trim().is_empty())
     }
+
+    fn clone_repo(&self, url: &str, dir: &Path) -> Result<(), GitError> {
+        if dir.exists() {
+            std::fs::remove_dir_all(dir)?;
+        }
+        if let Some(parent) = dir.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let dir_str = dir.to_str().ok_or_else(|| {
+            GitError::Command(format!("clone path `{}` is not UTF-8", dir.display()))
+        })?;
+        // `--depth 1` only fetches the newest commit; `protocol.file.allow`
+        // keeps local file URLs working offline.
+        self.run(
+            Path::new("."),
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "clone",
+                "--depth",
+                "1",
+                "--quiet",
+                url,
+                dir_str,
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn last_commit_date(&self, dir: &Path) -> Result<Option<String>, GitError> {
+        match self.stdout(dir, &["log", "-1", "--format=%aI", "HEAD"]) {
+            Ok(out) => {
+                let date = out.trim().to_string();
+                Ok(if date.is_empty() { None } else { Some(date) })
+            }
+            Err(_) => Ok(None),
+        }
+    }
 }
 
 /// Create a signed commit in the repository at `dir`.
@@ -1050,6 +1106,7 @@ pub struct MockGit {
     branch_commits: Arc<Mutex<HashMap<String, Vec<Commit>>>>,
     remote_has_head: Arc<Mutex<bool>>,
     cat_file_bytes: Arc<Mutex<Vec<u8>>>,
+    last_commit_dates: Arc<Mutex<HashMap<PathBuf, Option<String>>>>,
 }
 
 impl Default for MockGit {
@@ -1062,6 +1119,7 @@ impl Default for MockGit {
             branch_commits: Arc::new(Mutex::new(HashMap::new())),
             remote_has_head: Arc::new(Mutex::new(true)),
             cat_file_bytes: Arc::new(Mutex::new(Vec::new())),
+            last_commit_dates: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -1091,6 +1149,18 @@ impl MockGit {
     pub fn with_cat_file(bytes: Vec<u8>) -> Self {
         let this = Self::new();
         *this.cat_file_bytes.lock().unwrap() = bytes;
+        this
+    }
+
+    /// Seed the value returned by [`Git::last_commit_date`] for one directory.
+    ///
+    /// Directories not present in this map report `None` (an empty repository).
+    pub fn with_last_commit_date(dir: &Path, date: Option<&str>) -> Self {
+        let this = Self::new();
+        this.last_commit_dates
+            .lock()
+            .unwrap()
+            .insert(dir.to_path_buf(), date.map(str::to_string));
         this
     }
 
@@ -1355,6 +1425,28 @@ impl Git for MockGit {
             .unwrap()
             .push(format!("remote_has_head:{url}"));
         Ok(*self.remote_has_head.lock().unwrap())
+    }
+
+    fn clone_repo(&self, url: &str, dir: &Path) -> Result<(), GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("clone_repo:{url}:{}", dir.display()));
+        Ok(())
+    }
+
+    fn last_commit_date(&self, dir: &Path) -> Result<Option<String>, GitError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("last_commit_date:{}", dir.display()));
+        Ok(self
+            .last_commit_dates
+            .lock()
+            .unwrap()
+            .get(dir)
+            .cloned()
+            .flatten())
     }
 }
 

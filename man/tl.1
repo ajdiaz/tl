@@ -93,6 +93,33 @@ Pull URL of the timeline to follow.
 .TP
 .BI "\-\-alias " NAME
 Optional local alias for the followed user, stored in the config file only.
+.SS discover
+Walk the follow graph of the active repository and print candidate
+repositories to follow. The traversal starts from the users the active
+repository follows (distance 1), then the users they follow (distance 2), and
+so on, walking the whole tree by default. Every repository found is printed
+with its pull URL, the last time it was updated (the author date of its newest
+commit) and its distance — the depth of the follow level — from the local
+repository.
+.PP
+Repositories already followed are inspected through their checked-out
+submodule directories; repositories reached deeper in the tree are fetched
+with a shallow
+.B "git clone"
+into a temporary directory under the data root, which is removed before the
+command returns. Each repository is visited once, so follow cycles do not loop
+forever.
+.TP
+.BI "\-\-depth " N
+Maximum distance to traverse: 1 is a direct follow, 2 a follow of a follow,
+and so on. The default walks the whole follow tree. Overrides the
+.B [discover] depth
+value from the configuration file.
+.TP
+.BI "\-\-limit " N
+Print at most N repositories. Overrides the
+.B [discover] limit
+value from the configuration file.
 .SS git
 Run raw git commands inside the active repository's timeline, propagating the
 output and exit code of git unchanged. For example,
@@ -675,6 +702,9 @@ kind characters (
 .TP
 .B [search]
 .BR regex .
+.TP
+.B [discover]
+.BR depth ", " limit .
 .TP
 .B [sign]
 .BR program ", " key ", " gpg_program ", " tool .

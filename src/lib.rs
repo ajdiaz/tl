@@ -95,6 +95,34 @@
 //! * `--alias <NAME>` — optional local alias for the followed user, stored in
 //!   the configuration file only.
 //!
+//! ### `discover`
+//!
+//! Walks the follow graph of the active repository — the users it follows
+//! (distance 1), the users they follow (distance 2), and so on — and prints a
+//! list of candidate repositories to follow. Every repository found is shown
+//! with its pull URL, the last time it was updated (the author date of its
+//! newest commit) and its distance (the depth of the follow level) from the
+//! local repository. The whole tree is traversed by default; `--depth <N>`
+//! bounds the traversal to `N` levels.
+//!
+//! Repositories already followed are inspected through their checked-out
+//! submodule directories; repositories reached deeper in the tree are fetched
+//! with a shallow `git clone` into a temporary directory under the data root
+//! (removed before the command returns). Each repository is visited once, so
+//! cycles in the follow graph do not loop.
+//!
+//! ```text
+//! tl discover --depth 3
+//! ```
+//!
+//! Options:
+//!
+//! * `--depth <N>` — the maximum distance to traverse (default: the whole
+//!   tree). The `[discover] depth` config value is used when the flag is
+//!   absent.
+//! * `--limit <N>` — print at most `N` repositories. The `[discover] limit`
+//!   config value is used when the flag is absent.
+//!
 //! ### `git`
 //!
 //! Runs raw `git` commands inside the active repository's timeline, so
@@ -531,6 +559,7 @@
 //! * `[reply]`: `sign`
 //! * `[repost]`: `sign`
 //! * `[search]`: `regex`
+//! * `[discover]`: `depth`, `limit`
 //! * `[sign]`: `program`, `key`, `gpg_program`, `tool`
 //!
 //! ## Storage layout
